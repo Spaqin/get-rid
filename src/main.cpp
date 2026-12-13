@@ -32,6 +32,7 @@
 // ============================================================================
 
 #include "board.h"
+#include "led.h"
 
 // ============================================================================
 // Dual-Band Channel Configuration
@@ -234,17 +235,9 @@ void buzzerTask(void *parameter) {
       Serial.println("DRONE DETECTED! Playing alert sequence: 3 quick beeps + LED flashes");
       for (int i = 0; i < 3; i++) {
         tone(BUZZER_PIN, DETECT_FREQ, DETECT_BEEP_DURATION);
-        #if LED_INVERTED
-        digitalWrite(LED_PIN, LOW);   // Turn on LED (inverted logic)
-        #else
-        digitalWrite(LED_PIN, HIGH);  // Turn on LED (normal logic)
-        #endif
+        ledShow(LED_COLOR_DETECT);
         vTaskDelay(pdMS_TO_TICKS(150));
-        #if LED_INVERTED
-        digitalWrite(LED_PIN, HIGH);  // Turn off LED (inverted logic)
-        #else
-        digitalWrite(LED_PIN, LOW);   // Turn off LED (normal logic)
-        #endif
+        ledOff();
         vTaskDelay(pdMS_TO_TICKS(50));
       }
       Serial.println("Detection complete - drone identified!");
@@ -259,30 +252,14 @@ void buzzerTask(void *parameter) {
     if (do_heartbeat) {
       Serial.println("Heartbeat: Drone still in range");
       tone(BUZZER_PIN, HEARTBEAT_FREQ, HEARTBEAT_DURATION);
-      #if LED_INVERTED
-      digitalWrite(LED_PIN, LOW);
-      #else
-      digitalWrite(LED_PIN, HIGH);
-      #endif
+      ledShow(LED_COLOR_HEARTBEAT);
       vTaskDelay(pdMS_TO_TICKS(100));
-      #if LED_INVERTED
-      digitalWrite(LED_PIN, HIGH);
-      #else
-      digitalWrite(LED_PIN, LOW);
-      #endif
+      ledOff();
       vTaskDelay(pdMS_TO_TICKS(50));
       tone(BUZZER_PIN, HEARTBEAT_FREQ, HEARTBEAT_DURATION);
-      #if LED_INVERTED
-      digitalWrite(LED_PIN, LOW);
-      #else
-      digitalWrite(LED_PIN, HIGH);
-      #endif
+      ledShow(LED_COLOR_HEARTBEAT);
       vTaskDelay(pdMS_TO_TICKS(100));
-      #if LED_INVERTED
-      digitalWrite(LED_PIN, HIGH);
-      #else
-      digitalWrite(LED_PIN, LOW);
-      #endif
+      ledOff();
     }
     
     vTaskDelay(pdMS_TO_TICKS(50));
@@ -573,16 +550,6 @@ void initializeBuzzer() {
   Serial.printf("Buzzer initialized on GPIO%d\n", BUZZER_PIN);
 }
 
-void initializeLED() {
-  pinMode(LED_PIN, OUTPUT);
-  #if LED_INVERTED
-  digitalWrite(LED_PIN, HIGH);  // Turn off LED (inverted logic)
-  #else
-  digitalWrite(LED_PIN, LOW);   // Turn off LED (normal logic)
-  #endif
-  Serial.printf("LED initialized on GPIO%d (inverted: %s)\n", LED_PIN, LED_INVERTED ? "yes" : "no");
-}
-
 void initializeWiFi() {
   nvs_flash_init();
   WiFi.mode(WIFI_STA);
@@ -619,21 +586,13 @@ void setup() {
   
   initializeSerial();
   initializeBuzzer();
-  initializeLED();
+  ledInit();
   
   // Boot beep and LED flash to confirm device is ready
   tone(BUZZER_PIN, 800, 200);
-  #if LED_INVERTED
-  digitalWrite(LED_PIN, LOW);
-  #else
-  digitalWrite(LED_PIN, HIGH);
-  #endif
+  ledShow(LED_COLOR_BOOT);
   delay(250);
-  #if LED_INVERTED
-  digitalWrite(LED_PIN, HIGH);
-  #else
-  digitalWrite(LED_PIN, LOW);
-  #endif
+  ledOff();
   
   initializeWiFi();
   initializeBLE();

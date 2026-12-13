@@ -15,10 +15,6 @@
 #define LED_PIN              42
 #define LED_COUNT            1
 #define LED_COLOR_ORDER      GRB
-// Ignored by the NeoPixel backend (led.cpp never reads it here). Defined only
-// so the not-yet-migrated main.cpp initializeLED() still compiles; removed in
-// the commit that routes main.cpp through the LED layer.
-#define LED_INVERTED         0
 
 #define DUAL_BAND_ENABLED    0  // 2.4 GHz only (WiFi promisc on ch 6)
 #define TASK_PINNING_ENABLED 1  // dual-core LX7
