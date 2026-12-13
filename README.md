@@ -47,9 +47,9 @@ The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
   - WiFi & Bluetooth 5.0 (LE)
   - USB-C connectivity
   
-- **Seeed Studio XIAO ESP32-C6** (Alternative)
-  - ESP32-C6 RISC-V MCU
-  - WiFi 6 & Bluetooth 5.3 (LE)
+- **Seeed Studio XIAO ESP32-C5** (Alternative, dual-band)
+  - ESP32-C5 RISC-V MCU
+  - Dual-band WiFi 6 (2.4 + 5 GHz) & Bluetooth LE
 
 ### Buzzer Connection
 - **Pin:** GPIO3 (D2) - PWM capable
@@ -107,8 +107,8 @@ The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
    # For ESP32-S3 (recommended)
    pio run -e seeed_xiao_esp32s3
    
-   # For ESP32-C6
-   pio run -e seeed_xiao_esp32c6
+   # For ESP32-C5 (dual-band 2.4 + 5 GHz)
+   pio run -e seeed_xiao_esp32c5
    ```
 
 4. **Flash to device**
@@ -298,11 +298,14 @@ Core 0:                         Core 1:
 Sky-Spy/
 ├── src/
 │   ├── main.cpp           # Main application code
+│   ├── board.h            # Platform umbrella - pulls in the selected platform header
+│   ├── platform/          # Per-board settings: one header per board
+│   │   ├── xiao_esp32s3.h # XIAO ESP32-S3 (2.4 GHz) pins & features
+│   │   └── xiao_esp32c5.h # XIAO ESP32-C5 (dual-band) pins & features
 │   ├── opendroneid.h      # OpenDroneID protocol definitions
 │   ├── opendroneid.c      # Protocol parsing functions
 │   ├── odid_wifi.h        # WiFi-specific RemoteID structures
 │   └── wifi.c             # WiFi helper functions
-├── xiao-c5-5g/            # ESP32-C5 dual-band (2.4 + 5 GHz) firmware
 ├── include/               # Additional headers (empty by default)
 ├── lib/                   # Project-specific libraries (empty by default)
 ├── test/                  # Unit tests (empty by default)
@@ -331,15 +334,17 @@ Sky-Spy/
 pio run -e seeed_xiao_esp32s3 -t upload
 ```
 
-**ESP32-C6:**
+**ESP32-C5 (dual-band 2.4 + 5 GHz):**
 ```bash
-pio run -e seeed_xiao_esp32c6 -t upload
+pio run -e seeed_xiao_esp32c5 -t upload
 ```
+
+**New boards:** add `src/platform/<board>.h` defining the six board macros (`BOARD_NAME`, `BUZZER_PIN`, `LED_PIN`, `LED_INVERTED`, `DUAL_BAND_ENABLED`, `TASK_PINNING_ENABLED` - see `xiao_esp32s3.h` for the contract), include it from `src/board.h`, and add a `platformio.ini` env with `-DPLATFORM_<BOARD>`.
 
 ### Customization
 
 **Change Buzzer Pin:**
-Edit line 21 in `main.cpp`:
+Edit `BUZZER_PIN` in your board's header under `src/platform/` (e.g. `xiao_esp32s3.h`):
 ```cpp
 #define BUZZER_PIN 3  // Change to your desired GPIO
 ```
@@ -425,10 +430,10 @@ Sky-Spy is an **official OUI-SPY firmware** from [colonelpanichacks](https://git
 All OUI-SPY firmware shares the same thread-safe, non-blocking buzzer architecture and professional FreeRTOS task design.
 
 ### Dependencies
-- **Arduino Framework:** ESP32 Arduino Core v3.2.0
-- **ArduinoJson:** v6.21.5
-- **ESP-IDF:** v5.4
-- **BLE Libraries:** ESP32 BLE Arduino
+- **Arduino Framework:** ESP32 Arduino Core v3.3.13 (platform pinned to release `55.03.313` in `platformio.ini` — core 4.x removed the classic BLE API this firmware uses)
+- **ArduinoJson:** v6.21.6
+- **ESP-IDF:** bundled with the pinned Arduino core
+- **BLE Libraries:** bundled with Arduino core 3.x (`BLEDevice`/`BLEScan` API — provided by the framework, no `lib_deps` entry needed)
 
 ### License
 MIT, see [LICENSE](LICENSE). The bundled OpenDroneID files (`opendroneid.c`, `opendroneid.h`, `odid_wifi.h`, `wifi.c`) are Copyright Intel Corporation and stay under the Apache License 2.0, as their headers state.
