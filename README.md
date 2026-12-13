@@ -51,6 +51,13 @@ The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
   - ESP32-C5 RISC-V MCU
   - Dual-band WiFi 6 (2.4 + 5 GHz) & Bluetooth LE
 
+- **E32N28P** (ESP32-S3 module with addressable RGB)
+  - ESP32-S3 dual-core LX7 MCU @ 240MHz
+  - 16MB Flash, 8MB OPI PSRAM, 512KB SRAM
+  - WiFi 2.4GHz & Bluetooth 5.0 (LE)
+  - Onboard addressable RGB LED on IO42 (GRB) — primary status indicator
+  - UART0 serial (IO43 TX / IO44 RX); no buzzer wired (LED carries the alerts)
+
 ### Buzzer Connection
 - **Pin:** GPIO3 (D2) - PWM capable
 - **Type:** Passive buzzer (requires PWM signal)
@@ -75,6 +82,13 @@ The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
 - **Heartbeat:** Double beep (600 Hz) every 5 seconds while drone is in range
 - **Auto-Stop:** Heartbeat stops after 7 seconds with no drone detected
 - **Zero Latency:** Dedicated FreeRTOS task ensures buzzer never delays detection
+
+### Visual Alerts (LED)
+- **Detection:** red flash ×3, synced to the beep sequence
+- **Heartbeat:** dim blue blips while a drone is in range
+- **Boot:** single white flash (~250 ms) confirming the device is ready
+- **Idle:** off
+- XIAO boards blink their onboard plain LED with the same timing; the E32N28P drives its addressable RGB LED over hardware RMT (no CPU bit-banging, detection timing unaffected)
 
 ### Thread-Safe Architecture
 - **ISR-Safe Design:** All callbacks use critical sections for atomic flag updates
