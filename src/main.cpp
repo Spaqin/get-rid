@@ -293,6 +293,9 @@ void send_json_fast(const id_data *UAV) {
     UAV->lat_d, UAV->long_d, UAV->altitude_msl,
     UAV->base_lat_d, UAV->base_long_d, UAV->uav_id);
   Serial.println(json_msg);
+#if defined(BOARD_HAS_SD)
+  sdLogLine(json_msg);  // F2: additive SD copy; UART stream untouched
+#endif
 }
 
 // ============================================================================
@@ -594,6 +597,7 @@ void setup() {
   // sd_card/config stub TUs stay unreferenced there and are garbage-collected.
   sdInit();
   configLoad();
+  sdLogInit();  // F2: pick/open Log-N per log_system, write boot marker
   ledSetBrightness(configGet()->led_brightness);
 #endif
   
