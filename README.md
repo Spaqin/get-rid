@@ -107,6 +107,13 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
   ```
 - **Safety:** no card / no `config.json` / malformed file → built-in defaults; the device boots and scans unaffected
 
+### SD Logging
+- **What gets logged:** with a card present, every drone-detection JSON line is appended to `Log-<N>` at the card root (no file extension), one JSON record per line — in addition to the unchanged UART output
+- **File selection (`log_system`):** `"new"` (default) starts a fresh `Log-<N>` each boot, where N is one past the highest existing `Log-*` number; `"append"` reuses the latest existing `Log-N` (creating `Log-1` on an empty card)
+- **Boot marker:** each session opens with one `{"status":"boot","board":"E32N28P"}` line
+- **Naming:** the board has no RTC, so filenames carry no dates — numbering only
+- **Degradation:** no card, or a write failure (card pulled / full) → one warning line, SD logging disables itself, UART scanning and output continue unaffected
+
 ### Thread-Safe Architecture
 - **ISR-Safe Design:** All callbacks use critical sections for atomic flag updates
 - **Race-Free Operation:** Mutex protection for all shared variables
