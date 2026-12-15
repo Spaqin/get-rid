@@ -23,6 +23,8 @@ const uint8_t LED_COLOR_BOOT[3]      = {255, 255, 255}; // white
                   LED_PIN, LED_INVERTED ? "yes" : "no");
   }
 
+  void ledSetBrightness(uint8_t percent) { (void)percent; } // GPIO LED has no brightness control
+
   void ledSetRgb(uint8_t r, uint8_t g, uint8_t b) {
     gpioWrite((r | g | b) != 0); // any non-black color = LED on
   }
@@ -45,6 +47,12 @@ const uint8_t LED_COLOR_BOOT[3]      = {255, 255, 255}; // white
     ledOff();
     Serial.printf("RGB LED initialized on GPIO%d (%d x %s)\n",
                   LED_PIN, LED_COUNT, "GRB");
+  }
+
+  void ledSetBrightness(uint8_t percent) {
+    // No show() here: brightness applies to the next show. 180 (~70%) is the
+    // ledInit default; config overrides it at boot (F1).
+    FastLED.setBrightness((uint8_t)map(constrain((int)percent, 0, 100), 0, 100, 0, 255));
   }
 
   void ledSetRgb(uint8_t r, uint8_t g, uint8_t b) {

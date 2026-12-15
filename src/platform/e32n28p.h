@@ -10,6 +10,13 @@
 // amplifier (IO1 enable, IO4 MCLK, IO5 BCLK, IO6 DIN, IO7 LRCK, IO8 DOUT).
 #define BUZZER_PIN           3
 
+// Onboard microSD card (SDIO/SDMMC, 1-bit wiring). D1..D3 = IO41/48/47:
+// 4-bit mode is a fallback only; F1 mounts 1-bit (spec §4).
+#define BOARD_HAS_SD    1
+#define SD_CLK_PIN      38
+#define SD_CMD_PIN      40
+#define SD_D0_PIN       39   /* D1..D3 = 41/48/47: 4-bit fallback only */
+
 // Onboard addressable RGB LED: IO42, single WS2812-family LED, GRB order.
 #define LED_DRIVER           LED_DRIVER_NEOPIXEL
 #define LED_PIN              42

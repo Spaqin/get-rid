@@ -90,6 +90,44 @@ The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
 - **Idle:** off
 - XIAO boards blink their onboard plain LED with the same timing; the E32N28P drives its addressable RGB LED over hardware RMT (no CPU bit-banging, detection timing unaffected)
 
+### SD Card Configuration
+- **Card:** FAT32-formatted microSD in the E32N28P's onboard slot (XIAO boards have no slot and ignore everything below); the card is never reformatted automatically
+- **File:** `config.json` at the card root — every key is optional and unknown keys are ignored
+- **Keys:**
+  - `displaytype` — `"text"` (default) or `"gui"`
+  - `led_brightness` — 0–100 (default 70)
+  - `beep_volume` — 0–100 (default 80)
+  - `log_system` — `"new"` (default) or `"append"`
+  - `battery_divider_ratio` — 1.0–5.0 (default 2.0)
+  - `dronetype[]` — up to 16 per-drone overrides, each with optional `oui`, `manufacturer`, `model`, `led_color` (`"#RRGGBB"`), `audio_path` (SD path), `graphic` (SD path, BMP 24-bit)
+- **OUI matching:** `oui` is a hex MAC prefix (first 3 bytes; `:`/`-`/space separators optional, case-insensitive); `"*"` acts as a wildcard fallback; entries without `oui` are skipped for matching
+- **Example:**
+  ```json
+  {
+    "displaytype": "text",
+    "led_brightness": 70,
+    "beep_volume": 80,
+    "log_system": "new",
+    "battery_divider_ratio": 2.0,
+    "dronetype": [
+      {
+        "oui": "A4:C3:F0",
+        "manufacturer": "DJI",
+        "model": "Mavic 3",
+        "led_color": "#FF0000",
+        "audio_path": "/audio/mavic3.wav",
+        "graphic": "/gfx/mavic3.bmp"
+      },
+      {
+        "oui": "*",
+        "manufacturer": "Generic",
+        "model": "Unknown drone"
+      }
+    ]
+  }
+  ```
+- **Safety:** no card / no `config.json` / malformed file → built-in defaults; the device boots and scans unaffected
+
 ### Thread-Safe Architecture
 - **ISR-Safe Design:** All callbacks use critical sections for atomic flag updates
 - **Race-Free Operation:** Mutex protection for all shared variables
