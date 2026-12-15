@@ -33,6 +33,7 @@
 
 #include "board.h"
 #include "led.h"
+#include "sd_card.h"
 
 // ============================================================================
 // Dual-Band Channel Configuration
@@ -587,6 +588,11 @@ void setup() {
   initializeSerial();
   initializeBuzzer();
   ledInit();
+#if defined(BOARD_HAS_SD)
+  // Capability-gated so non-SD boards keep a byte-identical footprint: the
+  // sd_card stub TU stays unreferenced there and is garbage-collected.
+  sdInit();
+#endif
   
   // Boot beep and LED flash to confirm device is ready
   tone(BUZZER_PIN, 800, 200);
