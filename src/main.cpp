@@ -34,6 +34,7 @@
 #include "board.h"
 #include "led.h"
 #include "sd_card.h"
+#include "config.h"
 
 // ============================================================================
 // Dual-Band Channel Configuration
@@ -590,8 +591,10 @@ void setup() {
   ledInit();
 #if defined(BOARD_HAS_SD)
   // Capability-gated so non-SD boards keep a byte-identical footprint: the
-  // sd_card stub TU stays unreferenced there and is garbage-collected.
+  // sd_card/config stub TUs stay unreferenced there and are garbage-collected.
   sdInit();
+  configLoad();
+  ledSetBrightness(configGet()->led_brightness);
 #endif
   
   // Boot beep and LED flash to confirm device is ready

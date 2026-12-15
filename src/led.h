@@ -7,6 +7,7 @@
 // matching, optionally SD-configured) replaces it without touching call
 // sites. See docs/superpowers/specs/2026-12-13-rgb-led-e32n28p-design.md.
 void ledInit();
+void ledSetBrightness(uint8_t percent); // 0-100; applies to next show (no show here)
 void ledSetRgb(uint8_t r, uint8_t g, uint8_t b);
 void ledShow(const uint8_t rgb[3]);
 void ledOff();
