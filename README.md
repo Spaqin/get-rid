@@ -1,44 +1,22 @@
-# Sky-Spy
+# Get-RID
 
-<p align="center">
-  <img src="eagle.png" alt="Sky-Spy" width="600"/>
-</p>
+A project based on [Sky-Spy](https://github.com/colonelpanichacks/Sky-Spy) and [OUI-SPY](https://github.com/colonelpanichacks/OUI-SPY), but instead of using overpriced, featureless boards or custom overpriced boards, I opted to use a ~60CNY board from Taobao: E32N28P. This one has a screen, built-in speaker, SD card reader, and a battery connection. Same chipset - ESP32S3.
 
-**Official OUI-SPY firmware for drone RemoteID detection and mapping**
+Xiao platforms are still supported.
 
-Sky-Spy is one of the official firmware options for the [OUI-SPY hardware platform](https://github.com/colonelpanichacks/OUI-SPY). This specialized firmware detects and tracks drones broadcasting RemoteID via WiFi and Bluetooth Low Energy, outputting real-time JSON data for visualization with mesh-mapper.py.
+The intentions are also a bit different - the purpose is to do data acquisition in the field with potential warnings, but keep the rest offline - found drones are saved to SD card.
 
-## OUI-SPY Firmware Family
-
-Sky-Spy is part of the OUI-SPY firmware ecosystem:
-- **[OUI-SPY Detector](https://github.com/colonelpanichacks/ouispy-detector)** - Multi-target BLE scanner with OUI filtering
-- **[OUI-SPY Foxhunter](https://github.com/colonelpanichacks/ouispy-foxhunter)** - Precision proximity tracker for radio direction finding
-- **[OUI-SPY UniPwn](https://github.com/colonelpanichacks/Oui-Spy-UniPwn)** - Unitree robot exploitation system
-- **[Flock You](https://github.com/colonelpanichacks/flock-you)** - Flock Safety surveillance camera detection
-- **[Sky-Spy](https://github.com/colonelpanichacks/Sky-Spy)** - Drone RemoteID detection (this firmware)
-- **[Remote-ID-Spoofer](https://github.com/colonelpanichacks/Remote-ID-Spoofer)** - WiFi Remote ID spoofer and simulator with swarm mode
-
-**What Makes Sky-Spy Different:**
+**What Makes Get-RID Different:**
 - Targets OpenDroneID protocol (ASTM F3411) instead of general BLE devices
 - WiFi promiscuous mode scanning for WiFi-based RemoteID broadcasts
-- JSON output format for mesh-mapper.py real-time visualization
+- JSON output format for mesh-mapper.py real-time visualization (and offline, from file TBD)
 - Extracts GPS coordinates, altitude, speed, heading from drone telemetry
 - Tracks operator/pilot location and drone identification
 - Multi-drone tracking
 
-Like all OUI-SPY firmware, Sky-Spy features audio alerts with a non-blocking buzzer implementation running on a dedicated FreeRTOS task.
+Get-RID also features audio alerts with a non-blocking buzzer implementation running on a dedicated FreeRTOS task.
 
 ## Hardware Requirements
-
-### OUI-SPY Board (Recommended)
-**Get the official hardware:** [colonelpanic.tech](https://colonelpanic.tech)
-
-The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
-- Integrated buzzer with PWM control
-- Built-in antenna with external antenna option
-- USB-C power and programming
-- Compact PCB design with sick artwork
-- No additional components required
 
 ### Compatible Development Boards
 - **Seeed Studio XIAO ESP32-S3** (Primary)
@@ -51,14 +29,15 @@ The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
   - ESP32-C5 RISC-V MCU
   - Dual-band WiFi 6 (2.4 + 5 GHz) & Bluetooth LE
 
-- **E32N28P** (ESP32-S3 module with addressable RGB)
+- **E32N28P (Recommended)** (ESP32-S3 module with addressable RGB)
   - ESP32-S3 dual-core LX7 MCU @ 240MHz
   - 16MB Flash, 8MB OPI PSRAM, 512KB SRAM
   - WiFi 2.4GHz & Bluetooth 5.0 (LE)
   - Onboard addressable RGB LED on IO42 (GRB) — primary status indicator
-  - UART0 serial (IO43 TX / IO44 RX); no buzzer wired (LED carries the alerts)
+  - USB-C for serial
+  - I2S buzzer (TBD)
 
-### Buzzer Connection
+### Buzzer Connection (Xiao boards)
 - **Pin:** GPIO3 (D2) - PWM capable
 - **Type:** Passive buzzer (requires PWM signal)
 - **Connection:** Buzzer positive to GPIO3, negative to GND
@@ -146,7 +125,7 @@ The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
 
 1. **Clone or download this repository**
    ```bash
-   cd /path/to/remoteid-mesh-dualcore
+   cd /path/to/get-rid
    ```
 
 2. **Install dependencies** (automatic via PlatformIO)
@@ -156,7 +135,10 @@ The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
 
 3. **Build firmware**
    ```bash
-   # For ESP32-S3 (recommended)
+   # For ESP32 N32P (recommended)
+   pio run -e e32n28p
+
+   # For ESP32-S3 (gay)
    pio run -e seeed_xiao_esp32s3
    
    # For ESP32-C5 (dual-band 2.4 + 5 GHz)
@@ -166,19 +148,19 @@ The OUI-SPY board is a ready-to-use ESP32-S3 platform with:
 4. **Flash to device**
    ```bash
    # Auto-detects USB port
-   pio run -e seeed_xiao_esp32s3 -t upload
+   pio run -e e32n28p -t upload
    ```
 
 5. **Monitor serial output**
    ```bash
-   pio device monitor -e seeed_xiao_esp32s3
+   pio device monitor -e e32n28p
    ```
 
 ## Usage
 
 ### Serial Output Format
 
-The device outputs JSON data at **115200 baud** via USB serial. Each detected drone generates:
+The device outputs JSON data via USB serial. Each detected drone generates:
 
 ```json
 {
@@ -347,7 +329,7 @@ Core 0:                         Core 1:
 
 ### Project Structure
 ```
-Sky-Spy/
+Get-RID/
 ├── src/
 │   ├── main.cpp           # Main application code
 │   ├── board.h            # Platform umbrella - pulls in the selected platform header
@@ -458,8 +440,6 @@ pio run -e seeed_xiao_esp32s3
 - Complies with FCC Part 15 (unlicensed receiver)
 - **Check local laws** regarding RF monitoring
 
-
-
 ## Credits & License
 
 ### Based On
@@ -468,18 +448,7 @@ pio run -e seeed_xiao_esp32s3
 - **ASTM F3411:** Standard Specification for Remote ID and Tracking
 - **[Hackster.io Article](https://www.hackster.io/news/colonel-panic-s-oui-spy-is-a-slick-bluetooth-low-energy-scanner-or-a-foxhunting-handset-c16927adad71)** - OUI-SPY project overview
 
-### OUI-SPY Firmware Ecosystem
-Sky-Spy is an **official OUI-SPY firmware** from [colonelpanichacks](https://github.com/colonelpanichacks). The OUI-SPY platform supports multiple firmware options:
-
-- **[OUI-SPY Main Repository](https://github.com/colonelpanichacks/OUI-SPY)** - Hardware info and firmware overview
-- **[OUI-SPY Detector](https://github.com/colonelpanichacks/ouispy-detector)** - Multi-target BLE scanner with web configuration
-- **[OUI-SPY Foxhunter](https://github.com/colonelpanichacks/ouispy-foxhunter)** - RSSI-based proximity tracking for direction finding
-- **[OUI-SPY UniPwn](https://github.com/colonelpanichacks/Oui-Spy-UniPwn)** - Unitree robot security assessment tools
-- **[Flock You](https://github.com/colonelpanichacks/flock-you)** - Surveillance camera detection system
-- **[Sky-Spy](https://github.com/colonelpanichacks/Sky-Spy)** - Drone RemoteID detection (this project)
-- **[Remote-ID-Spoofer](https://github.com/colonelpanichacks/Remote-ID-Spoofer)** - WiFi Remote ID spoofer and simulator with swarm mode
-
-All OUI-SPY firmware shares the same thread-safe, non-blocking buzzer architecture and professional FreeRTOS task design.
+All Get-RID firmware shares the same thread-safe, non-blocking buzzer architecture and professional FreeRTOS task design.
 
 ### Dependencies
 - **Arduino Framework:** ESP32 Arduino Core v3.3.13 (platform pinned to release `55.03.313` in `platformio.ini` — core 4.x removed the classic BLE API this firmware uses)

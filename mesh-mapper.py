@@ -8185,7 +8185,7 @@ HTML_PAGE = '''
       #adsbBoxToggle, #filterToggle, #geofenceFloatToggle,
       #settingsFloatToggle, #mapLayerFloatToggle { width: 26px; height: 26px; font-size: 16px !important; }
       /* Respect notch / home-indicator / app-bar insets (WKWebView inside the
-         Sky Spy / MeshDetect apps embeds this page under their own chrome) */
+         Get-RID / MeshDetect apps embeds this page under their own chrome) */
       #adsbBox, #filterBox { top: calc(6px + env(safe-area-inset-top, 0px)) !important; }
       #mapLayerFloatBox { bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important; }
       #settingsFloatBox, #geofenceFloatBox { bottom: calc(54px + env(safe-area-inset-bottom, 0px)) !important; }

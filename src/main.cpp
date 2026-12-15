@@ -1,5 +1,5 @@
 /*
- * Sky-Spy Dual-Band RemoteID Scanner
+ * Get-RID Dual-Band RemoteID Scanner
  * 
  * Supports ESP32-C5 (dual-band 2.4GHz + 5GHz WiFi 6) and ESP32-S3 (2.4GHz only)
  * Detects drones broadcasting RemoteID via WiFi (NAN/Beacon) and Bluetooth LE
@@ -534,7 +534,7 @@ void initializeSerial() {
   Serial.begin(115200);
   delay(100);
   Serial.println("\n========================================");
-  Serial.println("       Sky-Spy RemoteID Scanner");
+  Serial.println("       Get-RID RemoteID Scanner");
   Serial.println("========================================");
   Serial.printf("Board: %s\n", BOARD_NAME);
   #if DUAL_BAND_ENABLED
@@ -634,7 +634,7 @@ void setup() {
   
   memset(uavs, 0, sizeof(uavs));
   
-  Serial.println("\n[+] Sky-Spy initialized and scanning...\n");
+  Serial.println("\n[+] Get-RID initialized and scanning...\n");
 }
 
 // ============================================================================
