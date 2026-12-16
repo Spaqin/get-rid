@@ -23,6 +23,17 @@
 #define LED_COUNT            1
 #define LED_COLOR_ORDER      GRB
 
+// LCD: 320x240 ILI9341 SPI TFT (panel confirmed 2026-12-13). Backlight on
+// IO45, active-high. No RST GPIO - the panel's RST line is shared with EN,
+// so the ILI9341 is software-reset by the driver (rst = -1).
+#define BOARD_HAS_LCD    1
+#define LCD_CS_PIN       10
+#define LCD_DC_PIN       46
+#define LCD_SCLK_PIN     12
+#define LCD_MOSI_PIN     11
+#define LCD_MISO_PIN     13
+#define LCD_BL_PIN       45
+
 #define DUAL_BAND_ENABLED    0  // 2.4 GHz only (WiFi promisc on ch 6)
 #define TASK_PINNING_ENABLED 1  // dual-core LX7
 

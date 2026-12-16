@@ -35,6 +35,7 @@
 #include "led.h"
 #include "sd_card.h"
 #include "config.h"
+#include "id_data.h"  // F3: shared decoded-drone record (moved out of this file)
 
 // ============================================================================
 // Dual-Band Channel Configuration
@@ -61,37 +62,6 @@ static const uint8_t channels_5ghz[] = {149, 153, 157, 161, 165};
 #define HEARTBEAT_FREQ 600        // Heartbeat pulse frequency
 #define DETECT_BEEP_DURATION 150  // Detection beep duration (ms)
 #define HEARTBEAT_DURATION 100    // Short heartbeat pulse (ms)
-
-// ============================================================================
-// Data Structures
-// ============================================================================
-
-// WiFi band enumeration for tracking detection source
-enum WiFiBand {
-  BAND_UNKNOWN = 0,
-  BAND_2_4GHZ = 1,
-  BAND_5GHZ = 2,
-  BAND_BLE = 3
-};
-
-struct id_data {
-  uint8_t  mac[6];
-  int      rssi;
-  uint32_t last_seen;
-  char     op_id[ODID_ID_SIZE + 1];
-  char     uav_id[ODID_ID_SIZE + 1];
-  double   lat_d;
-  double   long_d;
-  double   base_lat_d;
-  double   base_long_d;
-  int      altitude_msl;
-  int      height_agl;
-  int      speed;
-  int      heading;
-  int      flag;
-  WiFiBand band;           // Which band/protocol detected this drone
-  uint8_t  channel;        // Channel where detected (for WiFi)
-};
 
 // ============================================================================
 // Function Prototypes
