@@ -69,6 +69,12 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 - **Idle:** off
 - XIAO boards blink their onboard plain LED with the same timing; the E32N28P drives its addressable RGB LED over hardware RMT (no CPU bit-banging, detection timing unaffected)
 
+### LCD Display (E32N28P)
+- **Onboard ILI9341V panel:** 320×240 color display shows the scanner state as text — `Scanning...` with the last detection when idle, live drone data on detection (MAC, RSSI + band, ID, position, altitude/height, speed/heading, pilot GPS), and a `DRONE IN RANGE` heartbeat while a drone stays in range
+- **Text-only for now:** `displaytype` selects `"text"` today; the `"gui"` branch arrives in a later stage — an unknown or `gui` value simply keeps showing text
+- **No framebuffer:** states are drawn directly to the panel from the buzzer task and main loop only (never inside BLE/WiFi callbacks), so detection timing is unaffected
+- **Backlight:** `lcd_backlight` (0–100, default 100) sets the PWM duty at boot; `0` switches the backlight off while scanning continues
+
 ### SD Card Configuration
 - **Card:** FAT32-formatted microSD in the E32N28P's onboard slot (XIAO boards have no slot and ignore everything below); the card is never reformatted automatically
 - **File:** `config.json` at the card root — every key is optional and unknown keys are ignored
@@ -76,6 +82,7 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
   - `displaytype` — `"text"` (default) or `"gui"`
   - `led_brightness` — 0–100 (default 70)
   - `beep_volume` — 0–100 (default 80)
+  - `lcd_backlight` — 0–100 (default 100; E32N28P LCD backlight PWM duty, applied at boot; 0 = backlight off)
   - `log_system` — `"new"` (default) or `"append"`
   - `battery_divider_ratio` — 1.0–5.0 (default 2.0)
   - `dronetype[]` — up to 16 per-drone overrides, each with optional `oui`, `manufacturer`, `model`, `led_color` (`"#RRGGBB"`), `audio_path` (SD path), `graphic` (SD path, BMP 24-bit)
@@ -86,6 +93,7 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
     "displaytype": "text",
     "led_brightness": 70,
     "beep_volume": 80,
+    "lcd_backlight": 100,
     "log_system": "new",
     "battery_divider_ratio": 2.0,
     "dronetype": [

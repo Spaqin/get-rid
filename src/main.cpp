@@ -35,6 +35,8 @@
 #include "led.h"
 #include "sd_card.h"
 #include "config.h"
+#include "id_data.h"  // F3: shared decoded-drone record (moved out of this file)
+#include "display.h"  // F3: LCD text renderer (stubs on boards without BOARD_HAS_LCD)
 
 // ============================================================================
 // Dual-Band Channel Configuration
@@ -61,37 +63,6 @@ static const uint8_t channels_5ghz[] = {149, 153, 157, 161, 165};
 #define HEARTBEAT_FREQ 600        // Heartbeat pulse frequency
 #define DETECT_BEEP_DURATION 150  // Detection beep duration (ms)
 #define HEARTBEAT_DURATION 100    // Short heartbeat pulse (ms)
-
-// ============================================================================
-// Data Structures
-// ============================================================================
-
-// WiFi band enumeration for tracking detection source
-enum WiFiBand {
-  BAND_UNKNOWN = 0,
-  BAND_2_4GHZ = 1,
-  BAND_5GHZ = 2,
-  BAND_BLE = 3
-};
-
-struct id_data {
-  uint8_t  mac[6];
-  int      rssi;
-  uint32_t last_seen;
-  char     op_id[ODID_ID_SIZE + 1];
-  char     uav_id[ODID_ID_SIZE + 1];
-  double   lat_d;
-  double   long_d;
-  double   base_lat_d;
-  double   base_long_d;
-  int      altitude_msl;
-  int      height_agl;
-  int      speed;
-  int      heading;
-  int      flag;
-  WiFiBand band;           // Which band/protocol detected this drone
-  uint8_t  channel;        // Channel where detected (for WiFi)
-};
 
 // ============================================================================
 // Function Prototypes
@@ -121,6 +92,10 @@ volatile WiFiBand current_band = BAND_2_4GHZ;
 volatile bool device_in_range = false;
 volatile bool trigger_detection_beep = false;
 volatile bool trigger_heartbeat_beep = false;
+
+// F3: latest decoded drone record, written by the detection callbacks under
+// buzzerMux and snapshotted by buzzerTask for the LCD detection screen.
+static id_data g_last_detected;
 static portMUX_TYPE buzzerMux = portMUX_INITIALIZER_UNLOCKED;
 static portMUX_TYPE channelMux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -204,6 +179,7 @@ public:
       
       // Trigger buzzer alert (thread-safe, non-blocking)
       portENTER_CRITICAL_ISR(&buzzerMux);
+      g_last_detected = *UAV;  // F3: LCD payload for buzzerTask (same lock)
       if (!device_in_range) {
         trigger_detection_beep = true;
         device_in_range = true;
@@ -243,6 +219,15 @@ void buzzerTask(void *parameter) {
         vTaskDelay(pdMS_TO_TICKS(50));
       }
       Serial.println("Detection complete - drone identified!");
+#if defined(BOARD_HAS_LCD)
+      {
+        id_data snap;
+        portENTER_CRITICAL(&buzzerMux);
+        snap = g_last_detected;
+        portEXIT_CRITICAL(&buzzerMux);
+        displayShowState(DISPLAY_DRONE, &snap);
+      }
+#endif
     }
     
     // Check for heartbeat beep trigger
@@ -262,6 +247,9 @@ void buzzerTask(void *parameter) {
       ledShow(LED_COLOR_HEARTBEAT);
       vTaskDelay(pdMS_TO_TICKS(100));
       ledOff();
+#if defined(BOARD_HAS_LCD)
+      displayShowState(DISPLAY_HEARTBEAT, NULL);
+#endif
     }
     
     vTaskDelay(pdMS_TO_TICKS(50));
@@ -431,6 +419,7 @@ void callback(void *buffer, wifi_promiscuous_pkt_type_t type) {
       
       // Trigger buzzer alert (thread-safe, non-blocking)
       portENTER_CRITICAL_ISR(&buzzerMux);
+      g_last_detected = *storedUAV;  // F3: LCD payload for buzzerTask (same lock)
       if (!device_in_range) {
         trigger_detection_beep = true;
         device_in_range = true;
@@ -496,6 +485,7 @@ void callback(void *buffer, wifi_promiscuous_pkt_type_t type) {
           
           // Trigger buzzer alert (thread-safe, non-blocking)
           portENTER_CRITICAL_ISR(&buzzerMux);
+          g_last_detected = *storedUAV;  // F3: LCD payload for buzzerTask (same lock)
           if (!device_in_range) {
             trigger_detection_beep = true;
             device_in_range = true;
@@ -600,6 +590,13 @@ void setup() {
   sdLogInit();  // F2: pick/open Log-N per log_system, write boot marker
   ledSetBrightness(configGet()->led_brightness);
 #endif
+
+#if defined(BOARD_HAS_LCD)
+  // F3: LCD bring-up (backlight, SPI, panel init + SWRESET, splash). After
+  // configLoad so F4 can branch on display_type later. Capability-gated: the
+  // stub TU stays unreferenced on boards without a panel (GC'd, footprint identical).
+  displayInit();
+#endif
   
   // Boot beep and LED flash to confirm device is ready
   tone(BUZZER_PIN, 800, 200);
@@ -683,6 +680,9 @@ void loop() {
     
     if (!drone_still_detected) {
       Serial.println("Drone out of range - stopping heartbeat");
+#if defined(BOARD_HAS_LCD)
+      displayShowState(DISPLAY_NO_DRONE, NULL);
+#endif
       portENTER_CRITICAL(&buzzerMux);
       device_in_range = false;
       portEXIT_CRITICAL(&buzzerMux);

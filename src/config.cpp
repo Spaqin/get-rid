@@ -29,6 +29,7 @@
     copyBounded(s_config.log_system, sizeof(s_config.log_system), "new");
     s_config.led_brightness = 70;
     s_config.beep_volume = 80;
+    s_config.lcd_backlight = 100;
     s_config.battery_divider_ratio = 2.0f;
     s_config.dronetype_count = 0;
   }
@@ -76,6 +77,7 @@
     copyOptStr(s_config.display_type, sizeof(s_config.display_type), doc["displaytype"]);
     s_config.led_brightness = optPercent(doc["led_brightness"], s_config.led_brightness);
     s_config.beep_volume = optPercent(doc["beep_volume"], s_config.beep_volume);
+    s_config.lcd_backlight = optPercent(doc["lcd_backlight"], s_config.lcd_backlight);
 
     // log_system: "new"/"append" case-insensitive; anything else -> "new".
     if (doc["log_system"].is<const char *>()) {
@@ -112,10 +114,10 @@
     }
     // Unknown keys are ignored (ArduinoJson default).
 
-    Serial.printf("config: display=%s led=%u%% vol=%u log=%s types=%u\n",
+    Serial.printf("config: display=%s led=%u%% lcd=%u%% vol=%u log=%s types=%u\n",
                   s_config.display_type, s_config.led_brightness,
-                  s_config.beep_volume, s_config.log_system,
-                  s_config.dronetype_count);
+                  s_config.lcd_backlight, s_config.beep_volume,
+                  s_config.log_system, s_config.dronetype_count);
     return true;
   }
 
@@ -156,6 +158,7 @@
       snprintf(s_stub.log_system, sizeof(s_stub.log_system), "%s", "new");
       s_stub.led_brightness = 70;
       s_stub.beep_volume = 80;
+      s_stub.lcd_backlight = 100;
       s_stub.battery_divider_ratio = 2.0f;
       s_stub.dronetype_count = 0;
       s_stubReady = true;
