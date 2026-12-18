@@ -6,7 +6,8 @@
 // stubs are never referenced and stay out of the link (footprint identical).
 //
 // Panel: 320x240 ILI9341 SPI TFT on custom pins (platform/e32n28p.h):
-//   CS=IO10  D/C=IO46  SCLK=IO12  MOSI=IO11  MISO=IO13  BL=IO45 (active-high)
+//   CS=IO10  D/C=IO46  SCLK=IO12  MOSI=IO11  MISO=IO13  BL=IO45 (active-high,
+//   LEDC PWM dimmed from config "lcd_backlight" 0-100)
 // No RST GPIO (shared with EN) -> Adafruit_ILI9341 software reset (rst = -1:
 // begin() sends SWRESET 0x01 itself before the init sequence).
 // Rotation 1 = 320x240 landscape; rotation 1 vs 3 verified on hardware.
@@ -15,6 +16,11 @@
 // only (both pinned to core 1 on this board) - never from BLE/WiFi callbacks.
 
 #include "display.h"
+// board.h MUST be included before the BOARD_HAS_LCD gate below: it is the
+// file (via platform/<board>.h) that defines the macro. Including it inside
+// the gated branch leaves the macro undefined at the #if and silently
+// compiles the stub on every board.
+#include "board.h"
 
 #if defined(BOARD_HAS_LCD)
 
@@ -22,8 +28,13 @@
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
+#include "config.h"  // configGet(): lcd_backlight (0-100) sets the PWM duty
 
-#include "board.h"  // BOARD_NAME + LCD_* pin macros
+// Backlight PWM: 5 kHz (above audible), 8-bit (0-255 duty steps). LEDC
+// routes through the GPIO matrix to IO45; the buzzer's tone() holds a
+// separate LEDC channel (ESP32-S3 has 6) - no conflict.
+#define LCD_BL_PWM_FREQ_HZ 5000
+#define LCD_BL_PWM_RES_BITS 8
 
 // Hardware SPI on the default &SPI instance; CS/DC driven as plain GPIOs by
 // the library; rst = -1 (no controllable reset pin -> software reset).
@@ -155,12 +166,21 @@ static void drawHeartbeat(void) {
 // --- public API --------------------------------------------------------------
 
 bool displayInit(void) {
-  // Backlight first (IO45 active-high): a lit blank panel localises a failed
-  // init to the SPI/panel side; the console warning below disambiguates.
-  // (IO45 strapping - VDD_SDIO - was sampled at reset; driving it here is
-  // safe.)
-  pinMode(LCD_BL_PIN, OUTPUT);
-  digitalWrite(LCD_BL_PIN, HIGH);
+  // Backlight first (IO45 active-high) via LEDC PWM: config.json
+  // "lcd_backlight" (0-100, default 100) sets the duty; 0 = fully off
+  // (panel powered, scanning continues). configLoad() runs before
+  // displayInit() in setup(), so the value is ready here. A lit blank
+  // panel localises a failed init to the SPI/panel side. (IO45 strapping -
+  // VDD_SDIO - was sampled at reset; driving it here is safe.)
+  uint8_t blPct = configGet()->lcd_backlight;
+  if (ledcAttach(LCD_BL_PIN, LCD_BL_PWM_FREQ_HZ, LCD_BL_PWM_RES_BITS)) {
+    ledcWrite(LCD_BL_PIN,
+              (uint32_t)blPct * ((1u << LCD_BL_PWM_RES_BITS) - 1u) / 100u);
+  } else {
+    // PWM unavailable: plain GPIO full-on - never leave the panel dark.
+    pinMode(LCD_BL_PIN, OUTPUT);
+    digitalWrite(LCD_BL_PIN, HIGH);
+  }
 
   // Custom SPI pins. These coincide with the esp32s3 variant defaults
   // (SCK=12, MOSI=11, MISO=13), but we begin explicitly so the routing does
@@ -175,8 +195,14 @@ bool displayInit(void) {
   // tft.begin() is void in this library version - the SPI bus start above is
   // the only failure we can detect. rst = -1 -> driver sends ILI9341 SWRESET.
   tft.begin();
+  // This ILI9341V module shows complementary colors with the library's
+  // default (inversion off) - hardware-verified 2026-12-13: drawn red/green/
+  // blue fills appeared cyan/magenta/yellow and the cyan title appeared red.
+  // INVSON (cmd 0x21) restores true colors.
+  tft.invertDisplay(true);
   tft.setRotation(1);  // 320x240 landscape; rotation 1 vs 3: hardware check
   drawSplash();
+
   s_displayOk = true;
   return true;
 }
