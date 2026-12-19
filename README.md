@@ -70,8 +70,10 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 - XIAO boards blink their onboard plain LED with the same timing; the E32N28P drives its addressable RGB LED over hardware RMT (no CPU bit-banging, detection timing unaffected)
 
 ### LCD Display (E32N28P)
-- **Onboard ILI9341V panel:** 320×240 color display shows the scanner state as text — `Scanning...` with the last detection when idle, live drone data on detection (MAC, RSSI + band, ID, position, altitude/height, speed/heading, pilot GPS), and a `DRONE IN RANGE` heartbeat while a drone stays in range
-- **Text-only for now:** `displaytype` selects `"text"` today; the `"gui"` branch arrives in a later stage — an unknown or `gui` value simply keeps showing text
+- **Onboard ILI9341V panel:** 320×240 color display shows the scanner state; `displaytype` selects `"text"` (default) or `"gui"` — unknown or absent values keep the text renderer
+- **Text mode:** `Scanning...` with the last detection when idle, live drone data on detection (MAC, RSSI + band, ID, position, altitude/height, speed/heading, pilot GPS), and a `DRONE IN RANGE` heartbeat while a drone stays in range
+- **GUI mode:** two panels — drone logo left, data right (manufacturer, model, drone lat/lon/alt, pilot lat/lon), with a `Get-RID` + state header and a last-seen MAC strip
+- **Logos:** 24-bit BMP on the SD card via each dronetype's `graphic` path; entries match detections by MAC OUI (`oui` key, `"*"` wildcard fallback); a missing, corrupt, or non-24-bit file — or an unmatched MAC — falls back to a generic quadcopter icon + `--` labels
 - **No framebuffer:** states are drawn directly to the panel from the buzzer task and main loop only (never inside BLE/WiFi callbacks), so detection timing is unaffected
 - **Backlight:** `lcd_backlight` (0–100, default 100) sets the PWM duty at boot; `0` switches the backlight off while scanning continues
 

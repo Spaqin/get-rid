@@ -1,4 +1,6 @@
-// LCD text renderer (F3).
+// LCD display layer: F3 text renderer + F4 GUI renderer (displaytype
+// "gui": SD BMP logo left, data fields right; generic quadcopter icon
+// fallback - no external asset required).
 //
 // Direct draws only - no full framebuffer (SRAM is tight with WiFi+BLE).
 // Everything panel-specific lives behind BOARD_HAS_LCD: on the XIAO envs
@@ -28,7 +30,8 @@
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
-#include "config.h"  // configGet(): lcd_backlight (0-100) sets the PWM duty
+#include "config.h"  // configGet(): lcd_backlight (0-100) + display_type + dronetype[]
+#include <SD_MMC.h>  // F4: BMP logo files live on the SD card (same API as config.cpp)
 
 // Backlight PWM: 5 kHz (above audible), 8-bit (0-255 duty steps). LEDC
 // routes through the GPIO matrix to IO45; the buzzer's tone() holds a
@@ -163,6 +166,254 @@ static void drawHeartbeat(void) {
   tft.print("LINK OK");
 }
 
+// --- F4 GUI -----------------------------------------------------------------
+
+// Layout (320x240 landscape, rotation 1): left = logo area (plan: 110x110,
+// vertically centred), right = fixed setCursor text lines. At text size 2
+// (12x16 px/char) the right panel (x=120..319) fits 16 chars per line; every
+// line is snprintf-truncated to fit.
+#define GUI_LOGO_W    110
+#define GUI_LOGO_H    110
+#define GUI_LOGO_X    4                          // small left margin
+#define GUI_LOGO_Y    ((240 - GUI_LOGO_H) / 2)   // = 65, vertically centred
+#define GUI_TEXT_X    120                        // right panel left edge
+#define GUI_BAND_ROWS 32                         // blit chunk height (plan: <= 32)
+
+// Generic quadcopter icon - GFX primitives only, no external asset: body +
+// 4 rotor circles + arms, fitted into the given rect (signature per plan
+// Task 1 Produces). Used whenever no logo is available (missing/corrupt/
+// non-24-bit BMP, no dronetype match).
+static void displayDrawGenericQuad(int16_t x, int16_t y, int16_t w, int16_t h) {
+  const int cx = x + w / 2;
+  const int cy = y + h / 2;
+  const int off = (w < h ? w : h) / 3;  // rotor centre offset from centre
+  const int r = off / 3;                // rotor radius
+  // Arms first (under rotors and body).
+  tft.drawLine(cx - off / 4, cy - off / 7, cx - off + r, cy - off + r, ILI9341_WHITE);
+  tft.drawLine(cx + off / 4, cy - off / 7, cx + off - r, cy - off + r, ILI9341_WHITE);
+  tft.drawLine(cx - off / 4, cy + off / 7, cx - off + r, cy + off - r, ILI9341_WHITE);
+  tft.drawLine(cx + off / 4, cy + off / 7, cx + off - r, cy + off - r, ILI9341_WHITE);
+  // Rotors.
+  tft.drawCircle(cx - off, cy - off, r, ILI9341_CYAN);
+  tft.drawCircle(cx + off, cy - off, r, ILI9341_CYAN);
+  tft.drawCircle(cx - off, cy + off, r, ILI9341_CYAN);
+  tft.drawCircle(cx + off, cy + off, r, ILI9341_CYAN);
+  // Body.
+  tft.fillRoundRect(cx - off / 3, cy - off / 5, (off * 2) / 3, (off * 2) / 5,
+                    3, ILI9341_WHITE);
+}
+
+// Minimal 24-bit uncompressed BMP reader (spec ruling 9.6). Accepts 'BM' +
+// BITMAPINFOHEADER (biSize >= 40), 24 bpp, BI_RGB (compression == 0),
+// 1 plane; anything else -> false and the caller falls back to the generic
+// icon (corrupt/missing/non-24-bit files must not crash or hang - plan
+// Review Focus 5). Blit is band-by-band (<= GUI_BAND_ROWS rows) through
+// drawRGBBitmap - the pinned Adafruit GFX 2.0.1 has no pushImage, and
+// drawRGBBitmap is its RAM-resident equivalent (row-major RGB565,
+// top-to-bottom). Clip+centre: a logo larger than the area is centre-cropped,
+// a smaller one is centred on black (documented choice, plan Task 1 step 3).
+// No full framebuffer and no persistent allocation: one transient heap
+// buffer (~7.4 KB: band RGB565 + one BGR row scratch), freed before return -
+// buzzerTask's stack is only 4096 B, so nothing large may live on the stack.
+static bool displayLoadLogo(const char *sd_path) {
+  if (sd_path == NULL || sd_path[0] == '\0') return false;
+  File f = SD_MMC.open(sd_path, FILE_READ);
+  if (!f) return false;
+
+  bool ok = false;
+  uint16_t *band = NULL;  // freed below on every path (do/while(0) + break)
+  uint8_t  *row  = NULL;
+  do {
+    uint8_t hdr[54];
+    if (f.read(hdr, sizeof(hdr)) != (int)sizeof(hdr)) break;
+    if (hdr[0] != 'B' || hdr[1] != 'M') break;  // not a BMP
+
+    uint32_t offBits = (uint32_t)hdr[10] | ((uint32_t)hdr[11] << 8) |
+                       ((uint32_t)hdr[12] << 16) | ((uint32_t)hdr[13] << 24);
+    uint32_t dibSize = (uint32_t)hdr[14] | ((uint32_t)hdr[15] << 8) |
+                       ((uint32_t)hdr[16] << 16) | ((uint32_t)hdr[17] << 24);
+    int32_t  w       = (int32_t)((uint32_t)hdr[18] | ((uint32_t)hdr[19] << 8) |
+                       ((uint32_t)hdr[20] << 16) | ((uint32_t)hdr[21] << 24));
+    int32_t  h       = (int32_t)((uint32_t)hdr[22] | ((uint32_t)hdr[23] << 8) |
+                       ((uint32_t)hdr[24] << 16) | ((uint32_t)hdr[25] << 24));
+    uint16_t planes  = (uint16_t)(hdr[26] | ((uint16_t)hdr[27] << 8));
+    uint16_t bits    = (uint16_t)(hdr[28] | ((uint16_t)hdr[29] << 8));
+    uint32_t comp    = (uint32_t)hdr[30] | ((uint32_t)hdr[31] << 8) |
+                       ((uint32_t)hdr[32] << 16) | ((uint32_t)hdr[33] << 24);
+
+    if (dibSize < 40 || planes != 1 || bits != 24 || comp != 0) break;
+    if (w <= 0 || h == 0 || w > 4096 || h > 4096) break;  // sanity
+    if (offBits < 54) break;  // 24-bit BMPs carry no palette; pixel data
+                              // starts at or after the two headers
+
+    bool   topDown = (h < 0);  // negative height = top-down row order
+    uint32_t ih    = (uint32_t)(topDown ? -h : h);
+    uint32_t stride = (((uint32_t)w * 3u) + 3u) / 4u * 4u;  // 4-byte aligned rows
+
+    // Clip+centre into the logo area.
+    uint32_t cropW = ((uint32_t)w < GUI_LOGO_W) ? (uint32_t)w : GUI_LOGO_W;
+    uint32_t cropH = (ih < GUI_LOGO_H) ? ih : GUI_LOGO_H;
+    uint32_t cropX = (((uint32_t)w) - cropW) / 2;
+    uint32_t cropY = (ih - cropH) / 2;
+
+    band = (uint16_t *)malloc(GUI_BAND_ROWS * cropW * sizeof(uint16_t));
+    row  = (uint8_t  *)malloc(cropW * 3u);
+    if (band == NULL || row == NULL) break;  // heap exhausted -> generic icon
+
+    uint32_t y = 0;
+    while (y < cropH) {
+      uint32_t bandH = cropH - y;
+      if (bandH > GUI_BAND_ROWS) bandH = GUI_BAND_ROWS;
+      bool bandOk = true;
+      for (uint32_t r = 0; r < bandH; r++) {
+        // Image row cropY+y+r (top-down in image coords) -> file row. Bottom-up
+        // BMPs store row 0 at the image bottom, so file row = ih-1-image row.
+        uint32_t iy = cropY + y + r;
+        uint32_t fy = topDown ? iy : (ih - 1u - iy);
+        f.seek((size_t)(offBits + fy * stride + cropX * 3u));
+        if (f.read(row, cropW * 3u) != (int)(cropW * 3u)) { bandOk = false; break; }
+        // BGR -> RGB565 into the band buffer, row r (top-to-bottom).
+        uint16_t *dst = band + (size_t)r * cropW;
+        for (uint32_t i = 0; i < cropW; i++) {
+          uint8_t b = row[i * 3u], g = row[i * 3u + 1u], rr = row[i * 3u + 2u];
+          dst[i] = (uint16_t)(((rr & 0xF8u) << 8) | ((g & 0xFCu) << 3) | (b >> 3));
+        }
+      }
+      if (!bandOk) break;  // short read: truncated/corrupt file -> fall back
+      tft.drawRGBBitmap(GUI_LOGO_X, GUI_LOGO_Y + (int)y, band,
+                        (int)cropW, (int)bandH);
+      y += bandH;
+    }
+    ok = (y >= cropH);
+  } while (0);
+
+  free(band);
+  free(row);
+  f.close();
+  return ok;
+}
+
+// Header line: "Get-RID" + state tag (plan Task 1 step 4).
+static void drawGuiHeader(const char *state) {
+  tft.setTextSize(2);
+  tft.setCursor(4, 4);
+  tft.setTextColor(ILI9341_CYAN, ILI9341_BLACK);
+  tft.print("Get-RID");
+  tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
+  tft.print(" ");
+  tft.print(state);
+}
+
+// "MFR <value>" / "MOD <value>" from the matched dronetype entry, else "--"
+// (unmatched MAC or no entry). 11 value chars keeps label+value within the
+// 16-char right-panel width at text size 2.
+static void drawGuiMfrMod(const dronetype_t *dt) {
+  char line[24];
+  tft.setTextSize(2);
+  tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
+  if (dt != NULL && dt->manufacturer[0] != '\0') {
+    snprintf(line, sizeof(line), "MFR %.11s", dt->manufacturer);
+  } else {
+    snprintf(line, sizeof(line), "MFR --");
+  }
+  tft.setCursor(GUI_TEXT_X, 28);
+  tft.print(line);
+  if (dt != NULL && dt->model[0] != '\0') {
+    snprintf(line, sizeof(line), "MOD %.11s", dt->model);
+  } else {
+    snprintf(line, sizeof(line), "MOD --");
+  }
+  tft.setCursor(GUI_TEXT_X, 48);
+  tft.print(line);
+}
+
+// Bottom strip: last-seen MAC, full width from x=4 (23 chars fit at size 2).
+static void drawGuiLastSeen(void) {
+  char line[24];
+  char mac[18];
+  tft.setTextSize(2);
+  tft.setTextColor(ILI9341_DARKGREY, ILI9341_BLACK);
+  if (s_haveLastUav) {
+    formatMac(mac, sizeof(mac), s_lastUav.mac);
+    snprintf(line, sizeof(line), "Last: %s", mac);
+  } else {
+    snprintf(line, sizeof(line), "Last: --");
+  }
+  tft.setCursor(4, 200);
+  tft.print(line);
+}
+
+// GUI drone screen: logo (SD BMP via dronetype.graphic, else generic icon)
+// left; manufacturer/model + drone lat/lon/alt + pilot lat/lon right.
+static void drawGuiDrone(const id_data &u) {
+  char line[24];
+  const dronetype_t *dt = configFindDronetype(u.mac);
+
+  tft.fillScreen(ILI9341_BLACK);
+  bool logoOk = false;
+  if (dt != NULL && dt->graphic[0] != '\0') {  // plan Task 1 step 4
+    logoOk = displayLoadLogo(dt->graphic);
+    if (!logoOk) {
+      // Review Focus 1: one console note, generic icon, no crash.
+      Serial.printf("display: logo load failed (%s) - generic icon\n",
+                    dt->graphic);
+    }
+  }
+  if (!logoOk) {
+    displayDrawGenericQuad(GUI_LOGO_X, GUI_LOGO_Y, GUI_LOGO_W, GUI_LOGO_H);
+  }
+
+  drawGuiHeader("DRONE");
+  drawGuiMfrMod(dt);
+
+  tft.setTextSize(2);
+  tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
+  int y = 72;
+  snprintf(line, sizeof(line), "LAT %.6f", u.lat_d);
+  tft.setCursor(GUI_TEXT_X, y); tft.print(line); y += 20;
+  snprintf(line, sizeof(line), "LON %.6f", u.long_d);
+  tft.setCursor(GUI_TEXT_X, y); tft.print(line); y += 20;
+  snprintf(line, sizeof(line), "ALT %d m", u.altitude_msl);
+  tft.setCursor(GUI_TEXT_X, y); tft.print(line); y += 24;
+  snprintf(line, sizeof(line), "PLT %.6f", u.base_lat_d);
+  tft.setCursor(GUI_TEXT_X, y); tft.print(line); y += 20;
+  snprintf(line, sizeof(line), "PLN %.6f", u.base_long_d);
+  tft.setCursor(GUI_TEXT_X, y); tft.print(line);
+
+  drawGuiLastSeen();
+}
+
+// GUI heartbeat screen: generic icon + link OK + last-drone MFR/MOD.
+static void drawGuiHeartbeat(void) {
+  tft.fillScreen(ILI9341_BLACK);
+  displayDrawGenericQuad(GUI_LOGO_X, GUI_LOGO_Y, GUI_LOGO_W, GUI_LOGO_H);
+  drawGuiHeader("IN RANGE");
+
+  const dronetype_t *dt =
+      s_haveLastUav ? configFindDronetype(s_lastUav.mac) : NULL;
+  drawGuiMfrMod(dt);
+
+  tft.setTextSize(2);
+  tft.setTextColor(ILI9341_GREEN, ILI9341_BLACK);
+  tft.setCursor(GUI_TEXT_X, 72);
+  tft.print("LINK OK");
+
+  drawGuiLastSeen();
+}
+
+// GUI scanning screen: generic icon + status (parity with text mode).
+static void drawGuiScanning(void) {
+  tft.fillScreen(ILI9341_BLACK);
+  displayDrawGenericQuad(GUI_LOGO_X, GUI_LOGO_Y, GUI_LOGO_W, GUI_LOGO_H);
+  drawGuiHeader("SCANNING");
+  drawGuiMfrMod(NULL);  // no detection to match -> "--" lines
+  tft.setTextSize(2);
+  tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
+  tft.setCursor(GUI_TEXT_X, 72);
+  tft.print("Scanning...");
+  drawGuiLastSeen();
+}
+
 // --- public API --------------------------------------------------------------
 
 bool displayInit(void) {
@@ -201,7 +452,15 @@ bool displayInit(void) {
   // INVSON (cmd 0x21) restores true colors.
   tft.invertDisplay(true);
   tft.setRotation(1);  // 320x240 landscape; rotation 1 vs 3: hardware check
-  drawSplash();
+  // Boot screen follows displaytype (user ruling 2026-12-15): GUI mode shows
+  // the GUI idle screen instead of the F3 text splash - a text splash at boot
+  // in GUI mode reads as "the GUI did not start". Text mode and XIAO boards
+  // are unaffected (this block is BOARD_HAS_LCD-only; text path unchanged).
+  if (strcmp(configGet()->display_type, "gui") == 0) {
+    drawGuiScanning();
+  } else {
+    drawSplash();
+  }
 
   s_displayOk = true;
   return true;
@@ -225,19 +484,26 @@ void displayShowState(display_state_t state, const id_data* uav) {
   }
   s_currentState = state;
 
+  // F4: renderer selection per config. Exact "gui" -> GUI renderer; any
+  // other value ("text", unknown, absent) -> F3 text renderer (Review
+  // Focus 4). configGet() is a static pointer read - safe per call.
+  const bool gui =
+      (strcmp(configGet()->display_type, "gui") == 0);
+
   switch (state) {
     case DISPLAY_NO_DRONE:
-      drawScanning();
+      if (gui) drawGuiScanning(); else drawScanning();
       break;
     case DISPLAY_DRONE:
       if (uav != NULL) {
-        drawDrone(*uav);
+        if (gui) drawGuiDrone(*uav); else drawDrone(*uav);
       } else if (s_haveLastUav) {
-        drawDrone(s_lastUav);  // defensive: last-seen copy
+        // defensive: last-seen copy
+        if (gui) drawGuiDrone(s_lastUav); else drawDrone(s_lastUav);
       }
       break;
     case DISPLAY_HEARTBEAT:
-      drawHeartbeat();
+      if (gui) drawGuiHeartbeat(); else drawHeartbeat();
       break;
   }
 }
