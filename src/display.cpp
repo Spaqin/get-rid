@@ -452,7 +452,15 @@ bool displayInit(void) {
   // INVSON (cmd 0x21) restores true colors.
   tft.invertDisplay(true);
   tft.setRotation(1);  // 320x240 landscape; rotation 1 vs 3: hardware check
-  drawSplash();
+  // Boot screen follows displaytype (user ruling 2026-12-15): GUI mode shows
+  // the GUI idle screen instead of the F3 text splash - a text splash at boot
+  // in GUI mode reads as "the GUI did not start". Text mode and XIAO boards
+  // are unaffected (this block is BOARD_HAS_LCD-only; text path unchanged).
+  if (strcmp(configGet()->display_type, "gui") == 0) {
+    drawGuiScanning();
+  } else {
+    drawSplash();
+  }
 
   s_displayOk = true;
   return true;
