@@ -62,6 +62,12 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 - **Auto-Stop:** Heartbeat stops after 7 seconds with no drone detected
 - **Zero Latency:** Dedicated FreeRTOS task ensures buzzer never delays detection
 
+### Audio Alerts (I2S — E32N28P)
+- **Onboard I2S amp:** the E32N28P drives its built-in amp + speaker over I2S — IO1 amp enable (active low), IO4 MCLK, IO5 BCLK, IO7 LRCK, IO8 DOUT
+- **Same sounds as XIAO:** detection (3 quick beeps), heartbeat (2 soft blips) and the boot tone use the same frequencies and durations as the XIAO `tone()` path — only the output stage differs
+- **Volume:** `beep_volume` (0–100, default 80) scales the beep amplitude; `0` is silent
+- **XIAO boards:** keep the plain passive-buzzer `tone()` path, unchanged
+
 ### Visual Alerts (LED)
 - **Detection:** red flash ×3, synced to the beep sequence
 - **Heartbeat:** dim blue blips while a drone is in range
