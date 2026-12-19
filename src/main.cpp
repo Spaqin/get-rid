@@ -37,6 +37,7 @@
 #include "config.h"
 #include "id_data.h"  // F3: shared decoded-drone record (moved out of this file)
 #include "display.h"  // F3: LCD text renderer (stubs on boards without BOARD_HAS_LCD)
+#include "audio.h"    // F5: I2S beep backend (BUZZER_DRIVER dispatch)
 
 // ============================================================================
 // Dual-Band Channel Configuration
@@ -212,7 +213,7 @@ void buzzerTask(void *parameter) {
     if (do_detection) {
       Serial.println("DRONE DETECTED! Playing alert sequence: 3 quick beeps + LED flashes");
       for (int i = 0; i < 3; i++) {
-        tone(BUZZER_PIN, DETECT_FREQ, DETECT_BEEP_DURATION);
+        audioBeep(DETECT_FREQ, DETECT_BEEP_DURATION);
         ledShow(LED_COLOR_DETECT);
         vTaskDelay(pdMS_TO_TICKS(150));
         ledOff();
@@ -238,12 +239,12 @@ void buzzerTask(void *parameter) {
     
     if (do_heartbeat) {
       Serial.println("Heartbeat: Drone still in range");
-      tone(BUZZER_PIN, HEARTBEAT_FREQ, HEARTBEAT_DURATION);
+      audioBeep(HEARTBEAT_FREQ, HEARTBEAT_DURATION);
       ledShow(LED_COLOR_HEARTBEAT);
       vTaskDelay(pdMS_TO_TICKS(100));
       ledOff();
       vTaskDelay(pdMS_TO_TICKS(50));
-      tone(BUZZER_PIN, HEARTBEAT_FREQ, HEARTBEAT_DURATION);
+      audioBeep(HEARTBEAT_FREQ, HEARTBEAT_DURATION);
       ledShow(LED_COLOR_HEARTBEAT);
       vTaskDelay(pdMS_TO_TICKS(100));
       ledOff();
@@ -589,6 +590,9 @@ void setup() {
   configLoad();
   sdLogInit();  // F2: pick/open Log-N per log_system, write boot marker
   ledSetBrightness(configGet()->led_brightness);
+  // F5: audio backend init (E32N28P: PA enable + I2S TX). After configLoad()
+  // so beep_volume is available; no-op on boards whose audioBeep is tone().
+  audioInit();
 #endif
 
 #if defined(BOARD_HAS_LCD)
@@ -599,7 +603,7 @@ void setup() {
 #endif
   
   // Boot beep and LED flash to confirm device is ready
-  tone(BUZZER_PIN, 800, 200);
+  audioBeep(800, 200);
   ledShow(LED_COLOR_BOOT);
   delay(250);
   ledOff();
