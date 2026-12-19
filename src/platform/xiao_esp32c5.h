@@ -1,6 +1,7 @@
 #ifdef PLATFORM_XIAO_ESP32C5
   #define BOARD_NAME           "XIAO ESP32-C5 (Dual-Band)"
   #define BUZZER_PIN           4    // GPIO4 (physical D2, same pad as S3), PWM-capable
+  #define BUZZER_DRIVER        BUZZER_DRIVER_TONE
   #define LED_DRIVER           LED_DRIVER_GPIO
   #define LED_PIN              8    // GPIO8, onboard LED
   #define LED_INVERTED         0    // 0 = active-high

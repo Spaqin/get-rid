@@ -5,10 +5,22 @@
 // 16 MB flash, WiFi 2.4 GHz b/g/n, BT 5.0 + BLE. See E32N28P.txt.
 #define BOARD_NAME           "E32N28P (ESP32-S3)"
 
-// Buzzer: IO3. NOTE: no passive buzzer is wired to IO3 on this board, so
-// tone() is silent by design. Per-UAV sounds arrive later via the I2S audio
-// amplifier (IO1 enable, IO4 MCLK, IO5 BCLK, IO6 DIN, IO7 LRCK, IO8 DOUT).
+// Buzzer: IO3 (legacy tone() pin; no passive buzzer is wired to it on this
+// board, so tone() stays silent by design). F5 delivers beeps via the I2S
+// amp + speaker defined below instead.
 #define BUZZER_PIN           3
+#define BUZZER_DRIVER        BUZZER_DRIVER_I2S
+
+// I2S audio: onboard amp + speaker (spec section 4 / E32N28P.txt).
+// PA enable is active LOW (LOW = amp enabled). DIN (IO6, mic) is unused by
+// the beep path (spec section 10 non-goals: no I2S input); kept for parity.
+#define BOARD_HAS_I2S_AUDIO 1
+#define I2S_PA_PIN    1   /* active LOW */
+#define I2S_MCLK_PIN  4
+#define I2S_BCLK_PIN  5
+#define I2S_DOUT_PIN  8
+#define I2S_LRCK_PIN  7
+#define I2S_DIN_PIN   6   /* unused (RX path) */
 
 // Onboard microSD card (SDIO/SDMMC, 1-bit wiring). D1..D3 = IO41/48/47:
 // 4-bit mode is a fallback only; F1 mounts 1-bit (spec §4).
