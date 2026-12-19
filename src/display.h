@@ -1,10 +1,14 @@
 #pragma once
 
-// LCD text display layer (F3). Capability-gated on BOARD_HAS_LCD: the E32N28P
-// has an onboard 320x240 ILI9341 SPI TFT; the XIAO boards have no panel and
-// this layer compiles to no-ops there (call sites gated too - footprint
-// identical). F4 will branch on configGet()->display_type inside
-// displayShowState(); F3 always renders text.
+// LCD display layer (F3 text renderer, F4 GUI renderer). Capability-gated
+// on BOARD_HAS_LCD: the E32N28P has an onboard 320x240 ILI9341 SPI TFT; the
+// XIAO boards have no panel and this layer compiles to no-ops there (call
+// sites gated too - footprint identical).
+//
+// F4: displayShowState() branches on configGet()->display_type - exact
+// "gui" selects the GUI renderer (SD BMP logo per dronetype.graphic +
+// generic quadcopter fallback), anything else ("text", unknown, absent)
+// keeps the F3 text renderer. Signatures unchanged.
 
 #include <stdbool.h>
 
