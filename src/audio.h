@@ -20,3 +20,10 @@ void audioBeep(uint16_t freq_hz, uint32_t duration_ms);
 // Silence + power down (I2S: flush zeros, then PA high = amp disabled).
 // No-op on the tone() boards (passive piezo self-stops after tone()).
 void audioOff(void);
+
+// Play a PCM 16-bit mono WAV from the SD card at the file's own sample rate
+// (E32N28P / I2S boards only - not defined on tone() boards, which never
+// call it). Returns false on a missing or unplayable file so the caller can
+// fall back to beeps. Blocks for the duration of the clip (buzzerTask or
+// setup context only - never BLE/WiFi callbacks).
+bool audioPlayWav(const char *sd_path);

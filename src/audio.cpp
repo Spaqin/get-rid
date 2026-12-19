@@ -22,6 +22,7 @@ void audioOff(void) {
 // ---- E32N28P: I2S amp + speaker --------------------------------------------
 #include <Arduino.h>
 #include <ESP_I2S.h>
+#include <SD_MMC.h>  // F6: WAV file access (SD card)
 #include "config.h"  // configGet()->beep_volume
 
 // Bundled ESP_I2S (core 3.3.13) has no global I2S object and no I2S_MODE_TX:
@@ -99,6 +100,139 @@ void audioOff(void) {
   static const int16_t zeros[64] = {0};
   s_i2s.write(zeros, sizeof(zeros));
   digitalWrite(I2S_PA_PIN, HIGH);
+}
+
+// ---- F6: WAV playback (PCM 16-bit mono, per-file sample rate) --------------
+// Minimal RIFF/WAVE parser: walks chunks sequentially (fmt must precede data
+// per the RIFF spec) and accepts only PCM format 1 / 1 channel / 16-bit. The
+// file's sample rate is applied with ESP_I2S configureTX() - the same
+// reconfiguration path the library's own playWAV() uses - and the beep rate is
+// restored afterwards, so s_i2s_rate always matches the hardware rate.
+
+static bool wavReadExact(File &f, void *dst, size_t n) {
+  uint8_t *p = (uint8_t *)dst;
+  while (n > 0) {
+    size_t got = f.read(p, n);
+    if (got == 0) return false;  // EOF or read error
+    p += got;
+    n -= got;
+  }
+  return true;
+}
+
+static bool wavReadU16(File &f, uint16_t *out) {
+  uint8_t b[2];
+  if (!wavReadExact(f, b, sizeof(b))) return false;
+  *out = (uint16_t)(b[0] | ((uint16_t)b[1] << 8));  // RIFF is little-endian
+  return true;
+}
+
+static bool wavReadU32(File &f, uint32_t *out) {
+  uint8_t b[4];
+  if (!wavReadExact(f, b, sizeof(b))) return false;
+  *out = (uint32_t)b[0] | ((uint32_t)b[1] << 8) |
+        ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+  return true;
+}
+
+// Parse the RIFF/WAVE header: validate PCM/mono/16-bit and capture the sample
+// rate and data chunk size. On success the file position is the first data
+// byte. Returns false for anything else (caller falls back to beeps).
+static bool wavParseHeader(File &f, uint32_t *out_rate, uint32_t *out_data_size) {
+  char id[4];
+  uint32_t sz;
+
+  *out_rate = 0;
+  *out_data_size = 0;
+
+  if (!wavReadExact(f, id, sizeof(id)) || memcmp(id, "RIFF", 4) != 0) return false;
+  if (!wavReadU32(f, &sz)) return false;  // RIFF chunk size: unused
+  if (!wavReadExact(f, id, sizeof(id)) || memcmp(id, "WAVE", 4) != 0) return false;
+
+  bool have_fmt = false;
+  bool have_data = false;
+  while (!have_data) {
+    if (!wavReadExact(f, id, sizeof(id))) break;
+    if (!wavReadU32(f, &sz)) break;
+    if (memcmp(id, "fmt ", 4) == 0) {
+      if (sz < 16) return false;  // truncated fmt chunk
+      uint16_t tag, ch, align, bits;
+      uint32_t rate, avg_bytes;
+      if (!wavReadU16(f, &tag) || !wavReadU16(f, &ch)) return false;
+      if (!wavReadU32(f, &rate) || !wavReadU32(f, &avg_bytes)) return false;
+      if (!wavReadU16(f, &align) || !wavReadU16(f, &bits)) return false;
+      // PCM (1), mono (1) and 16-bit only; avg_bytes/align are informational.
+      if (tag != 1 || ch != 1 || bits != 16 || rate == 0) return false;
+      if (sz > 16) {  // skip a fmt extension (cbSize); chunks are word-aligned
+        uint32_t skip = sz - 16;
+        f.seek(f.position() + skip + (skip & 1U));
+      }
+      *out_rate = rate;
+      have_fmt = true;
+    } else if (memcmp(id, "data", 4) == 0) {
+      *out_data_size = sz;
+      have_data = true;  // position is now the first data byte
+    } else {
+      f.seek(f.position() + sz + (sz & 1U));  // skip unknown chunk payload
+    }
+  }
+  return have_fmt && have_data;
+}
+
+bool audioPlayWav(const char *sd_path) {
+  if (!s_audio_ready) return false;  // I2S init failed: silent (warning already out)
+
+  File f = SD_MMC.open(sd_path);
+  if (!f) {
+    Serial.printf("audio: WAV open failed: %s\n", sd_path);
+    return false;
+  }
+
+  uint32_t rate = 0, data_size = 0;
+  if (!wavParseHeader(f, &rate, &data_size) || data_size == 0) {
+    f.close();
+    Serial.printf("audio: WAV unplayable (PCM 16-bit mono required): %s\n", sd_path);
+    return false;
+  }
+
+  // Honor the file's sample rate; restore the beep rate at the end.
+  bool rate_changed = (rate != s_i2s_rate);
+  if (rate_changed &&
+      !s_i2s.configureTX(rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO, -1)) {
+    f.close();
+    Serial.printf("audio: WAV rate reconfig failed (%lu Hz): %s\n",
+                  (unsigned long)rate, sd_path);
+    return false;
+  }
+  if (rate_changed) s_i2s_rate = rate;  // keep s_i2s_rate == hardware rate
+
+  // Stream the data chunk in 1 KB buffers; write() blocks until the DMA has
+  // consumed each buffer, so SD reads and playback run in lockstep. A data
+  // size of 0xFFFFFFFF (streaming WAV) simply plays until EOF.
+  static uint8_t buf[1024];
+  uint32_t remaining = data_size;
+  bool ok = true;
+  while (remaining > 0) {
+    uint32_t want = (remaining < sizeof(buf)) ? remaining : (uint32_t)sizeof(buf);
+    size_t got = f.read(buf, want);
+    if (got == 0) { ok = false; break; }  // truncated or read error
+    s_i2s.write(buf, got);
+    remaining -= (uint32_t)got;
+  }
+  f.close();
+
+  if (rate_changed) {
+    s_i2s_rate = 44100;
+    if (!s_i2s.configureTX(44100, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO, -1)) {
+      Serial.printf("audio: WAV rate restore failed - beeps may be off-pitch\n");
+    }
+  }
+
+  if (!ok) {
+    Serial.printf("audio: WAV truncated or read error: %s\n", sd_path);
+    return false;
+  }
+  return true;
 }
 
 #else
