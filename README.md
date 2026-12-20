@@ -66,6 +66,11 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 - **Onboard I2S amp:** the E32N28P drives its built-in amp + speaker over I2S — IO1 amp enable (active low), IO4 MCLK, IO5 BCLK, IO7 LRCK, IO8 DOUT
 - **Same sounds as XIAO:** detection (3 quick beeps), heartbeat (2 soft blips) and the boot tone use the same frequencies and durations as the XIAO `tone()` path — only the output stage differs
 - **Volume:** `beep_volume` (0–100, default 80) scales the beep amplitude; `0` is silent
+- **Per-drone WAV alerts:** a dronetype's `audio_path` points at a WAV on the card and replaces the detection beep when that MAC matches (OUI `oui` key, `"*"` wildcard fallback); an unmatched MAC or empty `audio_path` keeps the beeps
+- **WAV requirements:** PCM (format 1), 16-bit, **mono**, any common sample rate — the I2S clock is reconfigured to the file's rate for playback and restored to 44100 Hz afterwards
+- **WAV volume:** WAVs play at their recorded amplitude — `beep_volume` scales only the beeps, not WAV files
+- **Fallback:** a missing, corrupt, or unplayable WAV falls back to the beep sequence above (one console note per failure)
+- **Boot chime:** `/audio/boot.wav` plays at boot when present — a no-drone test path for the WAV pipeline; otherwise the boot tone plays
 - **XIAO boards:** keep the plain passive-buzzer `tone()` path, unchanged
 
 ### Visual Alerts (LED)
