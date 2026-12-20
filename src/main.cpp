@@ -38,6 +38,10 @@
 #include "id_data.h"  // F3: shared decoded-drone record (moved out of this file)
 #include "display.h"  // F3: LCD text renderer (stubs on boards without BOARD_HAS_LCD)
 #include "audio.h"    // F5: I2S beep backend (BUZZER_DRIVER dispatch)
+#if defined(BOARD_HAS_I2S_AUDIO)
+  #include <SD_MMC.h>  // F6: /audio/boot.wav pre-check (E32N28P only; the
+                       // XIAO envs lib_ignore SD_MMC, so LDF cannot drag it in)
+#endif
 
 // ============================================================================
 // Dual-Band Channel Configuration
@@ -211,13 +215,33 @@ void buzzerTask(void *parameter) {
     portEXIT_CRITICAL(&buzzerMux);
     
     if (do_detection) {
-      Serial.println("DRONE DETECTED! Playing alert sequence: 3 quick beeps + LED flashes");
-      for (int i = 0; i < 3; i++) {
-        audioBeep(DETECT_FREQ, DETECT_BEEP_DURATION);
-        ledShow(LED_COLOR_DETECT);
-        vTaskDelay(pdMS_TO_TICKS(150));
-        ledOff();
-        vTaskDelay(pdMS_TO_TICKS(50));
+      // F6: per-drone WAV - on I2S boards with a card, match the detection
+      // by MAC OUI (config entry audio_path) and play the file; any failure
+      // falls through to the 3-beep sequence below. SD reads stay in this
+      // task context, never in the BLE/WiFi callbacks.
+      bool wav_played = false;
+#if defined(BOARD_HAS_I2S_AUDIO)
+      if (sdMounted()) {
+        id_data snap;
+        portENTER_CRITICAL(&buzzerMux);
+        snap = g_last_detected;
+        portEXIT_CRITICAL(&buzzerMux);
+        const dronetype_t *dt = configFindDronetype(snap.mac);
+        if (dt && dt->audio_path[0] != '\0') {
+          Serial.println("DRONE DETECTED! Playing WAV alert");
+          wav_played = audioPlayWav(dt->audio_path);
+        }
+      }
+#endif
+      if (!wav_played) {
+        Serial.println("DRONE DETECTED! Playing alert sequence: 3 quick beeps + LED flashes");
+        for (int i = 0; i < 3; i++) {
+          audioBeep(DETECT_FREQ, DETECT_BEEP_DURATION);
+          ledShow(LED_COLOR_DETECT);
+          vTaskDelay(pdMS_TO_TICKS(150));
+          ledOff();
+          vTaskDelay(pdMS_TO_TICKS(50));
+        }
       }
       Serial.println("Detection complete - drone identified!");
 #if defined(BOARD_HAS_LCD)
@@ -602,8 +626,25 @@ void setup() {
   displayInit();
 #endif
   
-  // Boot beep and LED flash to confirm device is ready
-  audioBeep(800, 200);
+  // Boot sound and LED flash to confirm device is ready. F6: on I2S boards
+  // with a card, /audio/boot.wav plays as a boot chime when present - the
+  // no-drone verification path for the WAV pipeline - else the boot beep.
+  bool boot_sounded = false;
+#if defined(BOARD_HAS_I2S_AUDIO)
+  if (sdMounted()) {
+    // Pre-check openability so a missing boot.wav stays console-quiet
+    // (audioPlayWav notes every failure); a corrupt file still notes once
+    // via the parser.
+    File boot_f = SD_MMC.open("/audio/boot.wav");
+    if (boot_f) {
+      boot_f.close();
+      boot_sounded = audioPlayWav("/audio/boot.wav");
+    }
+  }
+#endif
+  if (!boot_sounded) {
+    audioBeep(800, 200);
+  }
   ledShow(LED_COLOR_BOOT);
   delay(250);
   ledOff();
