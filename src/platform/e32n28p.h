@@ -18,9 +18,13 @@
 #define I2S_PA_PIN    1   /* active LOW */
 #define I2S_MCLK_PIN  4
 #define I2S_BCLK_PIN  5
-#define I2S_DOUT_PIN  8
+#define I2S_DOUT_PIN  6
 #define I2S_LRCK_PIN  7
-#define I2S_DIN_PIN   6   /* unused (RX path) */
+#define I2S_DIN_PIN   8   /* unused (RX path) */
+
+// ES8311 codec control bus (E32N28P.txt: IIC SDA = IO16, SCL = IO15).
+#define I2C_SDA_PIN   16
+#define I2C_SCL_PIN   15
 
 // Onboard microSD card (SDIO/SDMMC, 1-bit wiring). D1..D3 = IO41/48/47:
 // 4-bit mode is a fallback only; F1 mounts 1-bit (spec §4).
