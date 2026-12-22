@@ -62,7 +62,9 @@ static void audioWarnOnce(const char *msg) {
 // Never crash, never retry.
 
 // Expected chip ID (es8311.md 0XFD/0XFE/0XFF headers: CHIP_ID1 = 0x83,
-// CHIP_ID2 = 0x11, CHIP_VER = 0x00 power-on defaults).
+// CHIP_ID2 = 0x11. CHIP_VER (0XFF) is a silicon revision: datasheet
+// default 0x00, this board's chip reports 0x01 - informational only,
+// never fatal (identity is ID1/ID2).
 #define ES8311_CHIP_ID1 0X83
 #define ES8311_CHIP_ID2 0X11
 #define ES8311_CHIP_VER 0X00
@@ -132,8 +134,7 @@ static bool es8311_probe(void) {
     s_es8311_id1 = id1;
     s_es8311_id2 = id2;
     s_es8311_id3 = id3;
-    if (id1 != ES8311_CHIP_ID1 || id2 != ES8311_CHIP_ID2 ||
-        id3 != ES8311_CHIP_VER) {
+    if (id1 != ES8311_CHIP_ID1 || id2 != ES8311_CHIP_ID2) {
       // Log what was read (spec §4.1), then refuse to drive a non-ES8311.
       Serial.printf("audio: ES8311 chip ID mismatch at 0x%02X (id %02X/%02X "
                     "ver %02X, want %02X/%02X ver %02X)\n",
