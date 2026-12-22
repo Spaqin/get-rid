@@ -110,25 +110,25 @@ static bool es8311_read_reg(uint8_t reg, uint8_t *out) {
   return true;
 }
 
-// Probe (spec §4.1): scan 7-bit addresses 0X08-0X77, log every ACK, then
+// Probe (spec §4.1): scan 7-bit addresses 0x18 and 0x19, log every ACK, then
 // read the chip ID at the acknowledged address (expected 0X18, CE strap low
 // per E32N28P.txt - confirmed here, not assumed). On ID mismatch or no ACK:
 // one warning (the values read are logged), the codec stays absent and the
 // caller degrades gracefully. Returns true only when the chip ID matches.
 static bool es8311_probe(void) {
-  for (uint8_t addr = 0X08; addr <= 0X77; addr++) {
+  for (uint8_t addr = 0x18; addr <= 0x19; addr++) {
     // Address ACK probe: zero-length i2cWrite takes the hal's
     // i2c_master_probe path - no data bytes on the bus, safe on any target.
     if (i2cWrite(ES8311_I2C_PORT, addr, NULL, 0, ES8311_I2C_TIMEOUT_MS) != ESP_OK) {
       continue;  // no ACK at this address
     }
     Serial.printf("audio: I2C ACK 0x%02X\n", addr);
-    uint8_t id1 = 0X00, id2 = 0X00, id3 = 0X00;
+    uint8_t id1 = 0x00, id2 = 0x00, id3 = 0x00;
     s_es8311_addr = addr;
-    if (!es8311_read_reg(0XFD, &id1) || !es8311_read_reg(0XFE, &id2) ||
-        !es8311_read_reg(0XFF, &id3)) {
+    if (!es8311_read_reg(0xFD, &id1) || !es8311_read_reg(0xFE, &id2) ||
+        !es8311_read_reg(0xFF, &id3)) {
       Serial.printf("audio: ES8311 probe: I2C read failed at 0x%02X\n", addr);
-      s_es8311_addr = 0X00;
+      s_es8311_addr = 0x00;
       return false;
     }
     s_es8311_id1 = id1;
@@ -140,73 +140,79 @@ static bool es8311_probe(void) {
                     "ver %02X, want %02X/%02X ver %02X)\n",
                     addr, id1, id2, id3,
                     ES8311_CHIP_ID1, ES8311_CHIP_ID2, ES8311_CHIP_VER);
-      s_es8311_addr = 0X00;
+      s_es8311_addr = 0x00;
       return false;
     }
     return true;  // ES8311 identified
   }
-  Serial.printf("audio: ES8311 probe: no I2C device ACK in 0x08-0x77\n");
-  s_es8311_addr = 0X00;
+  Serial.printf("audio: ES8311 probe: no I2C device ACK in 0x18-0x19\n");
+  s_es8311_addr = 0x00;
   return false;
 }
 
 // Power-up / playback-only configuration (spec §4.2; every value cited from
-// es8311.md). The amp (PA) stays off throughout - audioInit() enables it only
-// after this returns (spec §5). Any NACK aborts the sequence with one warning.
+// es8311.md, hardware feedback 2026-12-22 folded in). The amp (PA) stays off
+// throughout - audioInit() enables it only after this returns (spec §5).
+// Any NACK aborts the sequence with one warning. MCLK (GPIO4) is already
+// toggling when this runs: audioInit() calls s_i2s.begin() first, and the
+// codec's internal power-up state machine is clocked from MCLK (slave mode).
 static bool es8311_init_seq(void) {
   // 1. 0X00 = 0X1F: assert all resets (RST_DIG/RST_CMG/RST_MST/RST_ADC_DIG/
   //    RST_DAC_DIG = 1, the power-on default state, es8311.md 0X00).
   // 2. >= 10 ms settle.
   // 3. 0X00 = 0X80: CSM_ON = 1, resets released, slave mode (MSC = 0),
-  //    internal power-up sequence enabled (SEQ_DIS = 0). Open item A: if the
-  //    codec stays silent on hardware, try 0X00 = 0X00 or explicit 0X0B/0X0C
-  //    PWRUP writes instead.
+  //    internal power-up sequence enabled (SEQ_DIS = 0).
   // 4. 0X01 = 0X37: MCLK_ON(5), BCLK_ON(4), CLKDAC_ON(2), ANACLKADC_ON(1),
   //    ANACLKDAC_ON(0) on; CLKADC_ON(3) off (playback only); MCLK_SEL(7) = 0
   //    (MCLK from the MCLK pin, es8311.md 0X01).
   // 5. 0X02 = 0X00: DIV_PRE = 0, MULT_PRE = 0 => dig_mclk = MCLK = 256 x fs
   //    (es8311.md 0X02).
-  // 6. 0X05 = 0X03: DIV_CLKDAC[3:0] = 3 => dac_mclk = dig_mclk / 4 = 64 x fs,
-  //    matching the DAC_OSR default of 16 (64 x fs, es8311.md 0X04). Open
-  //    item B: the alternative (0X04 = 0X40, 0X05 = 0X00) is hardware-decided.
+  // 6. 0X05 = 0X03: DIV_CLKDAC[3:0] = 3 => dac_mclk = dig_mclk / (3 + 1) =
+  //    64 x fs, matching the DAC_OSR default of 16 (64 x fs, es8311.md 0X04;
+  //    divider = register value + 1). Open item B: the alternative
+  //    (0X04 = 0X40, 0X05 = 0X00) is hardware-decided.
   // 7. 0X09 = 0X0C: SDP in - left channel to DAC (SEL = 0), unmuted, normal
   //    polarity, 16-bit word length (WL = 3), I2S format (FMT = 0).
-  // 8. 0X0A = 0X0C: SDP out - same encoding (symmetric).
-  // 9. 0X0D = 0X36: analog power - PDN_ANA(7) = 0, PDN_IBIASGEN(6) = 0
-  //    (analog + bias on), PDN_ADCBIASGEN(5) = 1, PDN_ADCVERFGEN(4) = 1
-  //    (ADC bias/reference down - no ADC path), PDN_DACVREFGEN(3) = 0 (DAC
-  //    reference on), PDN_VREF(2) = 1 (internal reference on, default),
-  //    VMIDSEL[1:0] = 2 (normal VMID operation). Note: the spec's meaning
-  //    column lists PDN_ADCVERFGEN = 0, but its value column (0X36 - the only
-  //    self-consistent playback-only state) sets it to 1; implemented as
-  //    0X36, deviation reported.
-  // 10. 0X12 = 0X00: PDN_DAC(1) = 0 => DAC enabled (ENREFR(0) stays 0).
-  // 11. >= 50 ms VMID / power-up settle. 0X0B/0X0C keep their defaults; with
-  //     SEQ_DIS = 0 the chip runs its internal power-up sequence.
-  // 12. 0X31 = 0X00: DAC_DSMMUTE(6) = 0, DAC_DEMMUTE(5) = 0 - explicit
+  // 8. 0X0A left at its power-on default: playback-only, the codec's SDP out
+  //    (toward the ADC side) is unused (hardware feedback 2026-12-22).
+  // 9. 0X0B = 0X00 and 0X0C = 0X00: clear the power-up stage A/B/C state so
+  //    the internal sequence starts clean (esp-adf es8311.c practice;
+  //    es8311.md 0X0B/0X0C power-up timing).
+  // 10. 0X0D = 0X36: analog power - PDN_ANA(7) = 0, PDN_IBIASGEN(6) = 0
+  //     (analog + bias on), PDN_ADCBIASGEN(5) = 1, PDN_ADCVERFGEN(4) = 1
+  //     (ADC bias/reference down - no ADC path), PDN_DACVREFGEN(3) = 0 (DAC
+  //     reference on), PDN_VREF(2) = 1 (internal reference on, default),
+  //     VMIDSEL[1:0] = 2 (normal VMID operation).
+  // 11. 0X12 = 0X00: PDN_DAC(1) = 0 => DAC core enabled (ENREFR(0) stays 0).
+  // 12. 0X13 = 0X10: HPSW(4) = 1 - enable the analog output driver stage
+  //     (es8311.md 0X13; feedback: the 0X00 default leaves it muted).
+  // 13. >= 50 ms VMID / power-up settle.
+  // 14. 0X31 = 0X00: DAC_DSMMUTE(6) = 0, DAC_DEMMUTE(5) = 0 - explicit
   //     unmute (both are already 0 at power-on, es8311.md 0X31).
-  // 13. 0X32 = 0XBF: DAC_VOLUME = 0 dB (0.5 dB/step) - the faint-audio fix;
+  // 15. 0X32 = 0XBF: DAC_VOLUME = 0 dB (0.5 dB/step) - the faint-audio fix;
   //     the power-on default 0X00 = -95.5 dB (es8311.md 0X32).
-  // 14. 0X37 = 0X48: DAC_RAMPRATE[7:4] = 4 (0.25 dB / 32 LRCK soft ramp,
+  // 16. 0X37 = 0X48: DAC_RAMPRATE[7:4] = 4 (0.25 dB / 32 LRCK soft ramp,
   //     open item D pop protection); DAC_EQBYPASS(3) = 1 preserves the
   //     power-on default (es8311.md 0X37 header DEFAULT 0000 1000).
   // Register 0X36 is reserved (empty bit table in es8311.md) - never write.
   // DRC (0X34/0X35), DACEQ (0X38+), ADC (0X15+) and ADCEQ (0X1E+) stay at
   // defaults; 0X06-0X08 (master-mode dividers) are irrelevant in slave mode.
-  if (!es8311_write_reg(0X00, 0X1F)) return false;  // 1
-  delay(10);                                        // 2
-  if (!es8311_write_reg(0X00, 0X80)) return false;  // 3
-  if (!es8311_write_reg(0X01, 0X37)) return false;  // 4
-  if (!es8311_write_reg(0X02, 0X00)) return false;  // 5
-  if (!es8311_write_reg(0X05, 0X03)) return false;  // 6
-  if (!es8311_write_reg(0X09, 0X0C)) return false;  // 7
-  if (!es8311_write_reg(0X0A, 0X0C)) return false;  // 8
-  if (!es8311_write_reg(0X0D, 0X36)) return false;  // 9
-  if (!es8311_write_reg(0X12, 0X00)) return false;  // 10
-  delay(50);                                        // 11
-  if (!es8311_write_reg(0X31, 0X00)) return false;  // 12
-  if (!es8311_write_reg(0X32, 0XBF)) return false;  // 13
-  if (!es8311_write_reg(0X37, 0X48)) return false;  // 14
+  if (!es8311_write_reg(0x00, 0x1F)) return false;  // assert resets
+  delay(10);
+  if (!es8311_write_reg(0x00, 0x80)) return false;  // release resets, CSM_ON=1
+  if (!es8311_write_reg(0x01, 0x37)) return false;  // clocks on (DAC path)
+  if (!es8311_write_reg(0x02, 0x00)) return false;  // MCLK pre-div = 1
+  if (!es8311_write_reg(0x05, 0x03)) return false;  // DAC MCLK div = 4 (64*fs)
+  if (!es8311_write_reg(0x09, 0x0C)) return false;  // SDP in: 16-bit I2S
+  if (!es8311_write_reg(0x0B, 0x00)) return false;  // power-up state A/B clear
+  if (!es8311_write_reg(0x0C, 0x00)) return false;  // power-up state C clear
+  if (!es8311_write_reg(0x0D, 0x36)) return false;  // analog + DAC VREF on
+  if (!es8311_write_reg(0x12, 0x00)) return false;  // enable DAC core
+  if (!es8311_write_reg(0x13, 0x10)) return false;  // enable analog output stage
+  delay(50);                                        // VMID settle
+  if (!es8311_write_reg(0x31, 0x00)) return false;  // unmute DAC
+  if (!es8311_write_reg(0x32, 0xBF)) return false;  // 0 dB volume
+  if (!es8311_write_reg(0x37, 0x48)) return false;  // soft ramp + EQ bypass
   return true;
 }
 
@@ -223,6 +229,26 @@ static bool es8311_init(void) {
   // One success line (spec §4.5): codec address + chip ID, boot-log style.
   Serial.printf("audio: ES8311 at 0x%02X (id %02X/%02X ver %02X)\n",
                 s_es8311_addr, s_es8311_id1, s_es8311_id2, s_es8311_id3);
+  // Read back every writable register the sequence set (bring-up ask
+  // 2026-12-22): a mismatch means a lost I2C write or a masked register.
+  // 0X00 (RESET) is excluded - self-clearing, not a readback target.
+  static const uint8_t wr[][2] = {
+    {0x01, 0x37}, {0x02, 0x00}, {0x05, 0x03}, {0x09, 0x0C}, {0x0B, 0x00},
+    {0x0C, 0x00}, {0x0D, 0x36}, {0x12, 0x00}, {0x13, 0x10}, {0x31, 0x00},
+    {0x32, 0xBF}, {0x37, 0x48},
+  };
+  unsigned ok = 0;
+  for (unsigned i = 0; i < sizeof(wr) / sizeof(wr[0]); i++) {
+    uint8_t got = 0x00;
+    if (es8311_read_reg(wr[i][0], &got) && got == wr[i][1]) {
+      ok++;
+      continue;
+    }
+    Serial.printf("audio: ES8311 readback 0x%02X: wrote %02X, read %02X\n",
+                  wr[i][0], wr[i][1], got);
+  }
+  Serial.printf("audio: ES8311 reg readback %u/%u OK\n", ok,
+                (unsigned)(sizeof(wr) / sizeof(wr[0])));
   return true;
 }
 
@@ -423,7 +449,7 @@ bool audioPlayWav(const char *sd_path) {
   // Honor the file's sample rate; restore the beep rate at the end.
   bool rate_changed = (rate != s_i2s_rate);
   if (rate_changed &&
-      !s_i2s.configureTX(rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO, -1)) {
+      !s_i2s.configureTX(rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO)) {
     f.close();
     Serial.printf("audio: WAV rate reconfig failed (%lu Hz): %s\n",
                   (unsigned long)rate, sd_path);
