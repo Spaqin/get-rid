@@ -183,7 +183,9 @@ static bool es8311_init_seq(void) {
   //     (ADC bias/reference down - no ADC path), PDN_DACVREFGEN(3) = 0 (DAC
   //     reference on), PDN_VREF(2) = 1 (internal reference on, default),
   //     VMIDSEL[1:0] = 2 (normal VMID operation).
-  // 11. 0X12 = 0X00: PDN_DAC(1) = 0 => DAC core enabled (ENREFR(0) stays 0).
+  // 11. 0X12 = 0X01: PDN_DAC(1) = 0 => DAC core enabled AND ENREFR(0) = 1
+  //     => internal reference circuits for the DAC OUTPUT enabled (the
+  //     power-on default 0 disables them, es8311.md 0X12).
   // 12. 0X13 = 0X10: HPSW(4) = 1 - enable the analog output driver stage
   //     (es8311.md 0X13; feedback: the 0X00 default leaves it muted).
   // 13. >= 50 ms VMID / power-up settle.
@@ -207,7 +209,7 @@ static bool es8311_init_seq(void) {
   if (!es8311_write_reg(0x0B, 0x00)) return false;  // power-up state A/B clear
   if (!es8311_write_reg(0x0C, 0x00)) return false;  // power-up state C clear
   if (!es8311_write_reg(0x0D, 0x36)) return false;  // analog + DAC VREF on
-  if (!es8311_write_reg(0x12, 0x00)) return false;  // enable DAC core
+  if (!es8311_write_reg(0x12, 0x01)) return false;  // DAC core + output ref on
   if (!es8311_write_reg(0x13, 0x10)) return false;  // enable analog output stage
   delay(50);                                        // VMID settle
   if (!es8311_write_reg(0x31, 0x00)) return false;  // unmute DAC
@@ -234,7 +236,7 @@ static bool es8311_init(void) {
   // 0X00 (RESET) is excluded - self-clearing, not a readback target.
   static const uint8_t wr[][2] = {
     {0x01, 0x37}, {0x02, 0x00}, {0x05, 0x03}, {0x09, 0x0C}, {0x0B, 0x00},
-    {0x0C, 0x00}, {0x0D, 0x36}, {0x12, 0x00}, {0x13, 0x10}, {0x31, 0x00},
+    {0x0C, 0x00}, {0x0D, 0x36}, {0x12, 0x01}, {0x13, 0x10}, {0x31, 0x00},
     {0x32, 0xBF}, {0x37, 0x48},
   };
   unsigned ok = 0;
