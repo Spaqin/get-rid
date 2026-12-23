@@ -279,10 +279,10 @@ static void es8311_set_sample_rate(uint32_t hz) {
 }
 
 bool audioInit(void) {
-  // PA enable: LOW = amp enabled. Keep the amp OFF (HIGH) through I2S and
-  // codec bring-up and enable it only once the ES8311 is configured (spec
-  // §5), so the speaker never hears the codec power-up transient. Every
-  // failure path leaves the amp disabled, as before.
+  // PA enable: LOW = amp enabled. The amp stays OFF (HIGH) here and only
+  // goes low around actual sound (audioBeep / audioPlayWav), so the idle
+  // state is true silence instead of the codec's noise floor (user report
+  // 2026-12-22). Every failure path leaves the amp disabled, as before.
   pinMode(I2S_PA_PIN, OUTPUT);
   digitalWrite(I2S_PA_PIN, HIGH);  // amp off during bring-up
   s_i2s.setPins(I2S_BCLK_PIN, I2S_LRCK_PIN, I2S_DOUT_PIN, -1, I2S_MCLK_PIN);
@@ -295,14 +295,12 @@ bool audioInit(void) {
   // Codec bring-up last (spec §6): the ES8311 only steers the analog path.
   // If it is absent or misbehaves, es8311_init() warns once and audioInit()
   // still returns true - I2S keeps working, the analog path is simply dead
-  // (§4.4). On success the amp is enabled after the power-up sequence (§5).
+  // (§4.4). Success steers the codec only; the amp is gated per sound.
   if (i2cInit(ES8311_I2C_PORT, I2C_SDA_PIN, I2C_SCL_PIN, ES8311_I2C_CLK_HZ) != ESP_OK) {
     audioWarnOnce("I2C bus init failed - codec control disabled");
     return true;  // I2S still works; analog path dead (§4.4)
   }
-  if (es8311_init()) {
-    digitalWrite(I2S_PA_PIN, LOW);  // codec configured: amp on
-  }
+  es8311_init();  // steers the codec only; amp stays off until sound
   return true;
 }
 
@@ -326,6 +324,9 @@ void audioBeep(uint16_t freq_hz, uint32_t duration_ms) {
   uint32_t total = (uint32_t)((uint64_t)s_i2s_rate * duration_ms / 1000U);
 
   static int16_t buf[512];  // 1 KB; generated in chunks, written until done
+  // Amp gate: PA low only while sound is actually generated (user request
+  // 2026-12-22); a zero-volume beep stays silent with the amp off.
+  if (amp > 0) digitalWrite(I2S_PA_PIN, LOW);
   uint32_t phase = 0;
   int16_t level = amp;  // start high
   while (total > 0) {
@@ -340,6 +341,7 @@ void audioBeep(uint16_t freq_hz, uint32_t duration_ms) {
     s_i2s.write(buf, chunk * sizeof(int16_t));
     total -= chunk;
   }
+  if (amp > 0) digitalWrite(I2S_PA_PIN, HIGH);  // amp gate closed
 }
 
 void audioOff(void) {
@@ -461,6 +463,9 @@ bool audioPlayWav(const char *sd_path) {
   // consumed each buffer, so SD reads and playback run in lockstep. A data
   // size of 0xFFFFFFFF (streaming WAV) simply plays until EOF.
   static uint8_t buf[1024];
+  // Amp gate: PA low only while the file is streaming (user request
+  // 2026-12-22); closed again right after the last write.
+  digitalWrite(I2S_PA_PIN, LOW);
   uint32_t remaining = data_size;
   bool ok = true;
   while (remaining > 0) {
@@ -471,6 +476,7 @@ bool audioPlayWav(const char *sd_path) {
     remaining -= (uint32_t)got;
   }
   f.close();
+  digitalWrite(I2S_PA_PIN, HIGH);  // amp gate closed
 
   if (rate_changed) {
     s_i2s_rate = 44100;
