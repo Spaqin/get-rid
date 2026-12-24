@@ -156,10 +156,10 @@ static bool es8311_init_seq(void) {
   //    the internal sequence starts clean (esp-adf es8311.c practice;
   //    es8311.md 0X0B/0X0C power-up timing).
   // 10. 0X0D = 0X36: analog power - PDN_ANA(7) = 0, PDN_IBIASGEN(6) = 0
-  //     (analog + bias on), PDN_ADCBIASGEN(5) = 1, PDN_ADCVERFGEN(4) = 1
-  //     (ADC bias/reference down - no ADC path), PDN_DACVREFGEN(3) = 0 (DAC
-  //     reference on), PDN_VREF(2) = 1 (internal reference on, default),
-  //     VMIDSEL[1:0] = 2 (normal VMID operation).
+  //     (analog + bias on), PDN_ADCBIASGEN(5) = 1 (ADC bias down),
+  //     PDN_ADCVERFGEN(4) = 0 (ADC reference stays on - harmless, no ADC
+  //     path), PDN_DACVREFGEN(3) = 0 (DAC reference on), PDN_VREF(2) = 1
+  //     (internal reference on, default), VMIDSEL[1:0] = 2 (normal VMID).
   // 11. 0X12 = 0X01: PDN_DAC(1) = 0 => DAC core enabled AND ENREFR(0) = 1
   //     => internal reference circuits for the DAC OUTPUT enabled (the
   //     power-on default 0 disables them, es8311.md 0X12).
@@ -169,9 +169,10 @@ static bool es8311_init_seq(void) {
   // 13. >= 50 ms VMID / power-up settle.
   // 14. 0X31 = 0X00: DAC_DSMMUTE(6) = 0, DAC_DEMMUTE(5) = 0 - explicit
   //     unmute (both are already 0 at power-on, es8311.md 0X31).
-  // 15. 0X32 = 0XFF: DAC_VOLUME = +32 dB - diagnostic level test (0.5 dB/
-  //     step); 0XBF = 0 dB was barely audible even with ENREFR on, so the
-  //     analog chain needs digital headroom to prove itself (es8311.md 0X32).
+  // 15. 0X32 = 0XBF: DAC_VOLUME = 0 dB (0.5 dB/step). The power-on default
+  //     0X00 = -95.5 dB was the faint-audio root cause; the +32 dB diagnostic
+  //     (59df221) is replaced now that ENREFR + line-out drive are in place
+  //     (es8311.md 0X32). User volume stays ESP32-side (audioBeep scaling).
   // 16. 0X37 = 0X48: DAC_RAMPRATE[7:4] = 4 (0.25 dB / 32 LRCK soft ramp,
   //     open item D pop protection); DAC_EQBYPASS(3) = 1 preserves the
   //     power-on default (es8311.md 0X37 header DEFAULT 0000 1000).
@@ -192,7 +193,7 @@ static bool es8311_init_seq(void) {
   if (!es8311_write_reg(0x13, 0x00)) return false;  // line-out drive
   delay(50);                                        // VMID settle
   if (!es8311_write_reg(0x31, 0x00)) return false;  // unmute DAC
-  if (!es8311_write_reg(0x32, 0xFF)) return false;  // +32 dB diagnostic
+  if (!es8311_write_reg(0x32, 0xBF)) return false;  // 0 dB volume
   if (!es8311_write_reg(0x37, 0x48)) return false;  // soft ramp + EQ bypass
   return true;
 }
@@ -222,7 +223,7 @@ bool es8311_init(void) {
   static const uint8_t wr[][2] = {
     {0x01, 0x37}, {0x02, 0x00}, {0x05, 0x03}, {0x09, 0x0C}, {0x0B, 0x00},
     {0x0C, 0x00}, {0x0D, 0x36}, {0x12, 0x01}, {0x13, 0x00}, {0x31, 0x00},
-    {0x32, 0xFF}, {0x37, 0x48},
+    {0x32, 0xBF}, {0x37, 0x48},
   };
   unsigned ok = 0;
   for (unsigned i = 0; i < sizeof(wr) / sizeof(wr[0]); i++) {
