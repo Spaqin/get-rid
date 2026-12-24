@@ -32,6 +32,12 @@ void audioOff(void) {
 // playback can update it to the file's sample rate.
 static I2SClass s_i2s;
 static uint32_t s_i2s_rate = 44100;
+// Diagnostic 2026-12-24: wait this long after enabling the amp and
+// before the first sample, so a PA soft-start ramp cannot swallow a
+// short beep. The E32N28P board file names no PA chip, so the ramp is
+// unknown; esp_codec_dev's own 10 s test tone hides any ramp, our
+// 100-200 ms beeps do not. See audioBeep().
+#define I2S_PA_SETTLE_MS 300
 static bool s_audio_ready = false;
 static bool s_warned = false;
 
@@ -68,14 +74,14 @@ bool audioInit(void) {
 void audioBeep(uint16_t freq_hz, uint32_t duration_ms) {
   if (!s_audio_ready) return;  // init failed: silent no-op (warning already out)
 
-  // Amplitude from config beep_volume (0-100, clamped). vol=0 -> silence but
-  // the duration is still consumed, so the beep rhythm is preserved.
-  float vol = (float)configGet()->beep_volume;
-  if (vol < 0.0f) vol = 0.0f;
-  if (vol > 100.0f) vol = 100.0f;
-  int16_t amp = (int16_t)((vol / 100.0f) * 32767.0f);
-  if (amp > 32767) amp = 32767;  // clamp guards float rounding
-  if (amp < 0) amp = 0;
+  // Amplitude: FORCED full scale (user request 2026-12-24) -
+  // beep_volume is ignored so the config cannot be a variable in the
+  // level investigation. The boot log already printed vol=100, so the
+  // amplitude should not change; this only removes the doubt. The
+  // square wave below swings +/- amp, the most energy the DAC can emit
+  // (the library's verified-loud reference tone peaks at only
+  // -14.4 dBFS, so raw level is not the issue - delivery is).
+  const int16_t amp = 32767;
 
   // Square wave via phase accumulator: flip sign every half period.
   // Half period = rate / (2 * freq) samples, integer, at least 1.
@@ -88,6 +94,16 @@ void audioBeep(uint16_t freq_hz, uint32_t duration_ms) {
   // Amp gate: PA low only while sound is actually generated (user request
   // 2026-12-22); a zero-volume beep stays silent with the amp off.
   if (amp > 0) digitalWrite(I2S_PA_PIN, LOW);
+  // PA settle (diagnostic 2026-12-24, HYPOTHESIS - not yet confirmed):
+  // the amp's enable-to-audio delay is unknown. esp_codec_dev's PA flow
+  // has no delay either, but its reference tone is 10 s long, so a ramp
+  // would be inaudible there; a 100-200 ms beep that starts the instant
+  // the amp is enabled can be swallowed whole - which would explain
+  // "the beep is always less audible than the WAV" (a long file loses
+  // only its first milliseconds). If the beep level rises with this
+  // delay, the PA ramp is confirmed: then tune I2S_PA_SETTLE_MS or keep
+  // the amp permanently enabled instead of gating it per sound.
+  if (amp > 0) delay(I2S_PA_SETTLE_MS);
   uint32_t phase = 0;
   int16_t level = amp;  // start high
   while (total > 0) {
