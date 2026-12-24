@@ -155,14 +155,18 @@ static bool es8311_init_seq(void) {
   // 9. 0X0B = 0X00 and 0X0C = 0X00: clear the power-up stage A/B/C state so
   //    the internal sequence starts clean (esp-adf es8311.c practice;
   //    es8311.md 0X0B/0X0C power-up timing).
-  // 10. 0X0D = 0X36: analog power - PDN_ANA(7) = 0, PDN_IBIASGEN(6) = 0
-  //     (analog + bias on), PDN_ADCBIASGEN(5) = 1 (ADC bias down),
-  //     PDN_ADCVERFGEN(4) = 0 (ADC reference stays on - harmless, no ADC
-  //     path), PDN_DACVREFGEN(3) = 0 (DAC reference on), PDN_VREF(2) = 1
-  //     (internal reference on, default), VMIDSEL[1:0] = 2 (normal VMID).
-  // 11. 0X12 = 0X01: PDN_DAC(1) = 0 => DAC core enabled AND ENREFR(0) = 1
-  //     => internal reference circuits for the DAC OUTPUT enabled (the
-  //     power-on default 0 disables them, es8311.md 0X12).
+  // 10. 0X0D = 0X32: analog power - PDN_ANA(7) = 0, PDN_IBIASGEN(6) = 0
+  //     (analog + bias on), PDN_ADCBIASGEN(5) = 1, PDN_ADCVERFGEN(4) = 1
+  //     (ADC bias/reference down - no ADC path), PDN_DACVREFGEN(3) = 0
+  //     (DAC reference on), PDN_VREF(2) = 0 (internal reference OFF -
+  //     esp_codec_dev runs 0x0D = 0x01, i.e. this bit clear; f2191ea's
+  //     ENREFR/PDN_VREF-on hypothesis never fixed the level - reverted
+  //     2026-12-24), VMIDSEL[1:0] = 2 (normal VMID).
+  // 11. 0X12 = 0X00: PDN_DAC(1) = 0 => DAC core enabled; ENREFR(0) = 0 -
+  //     DAC output reference circuits OFF. esp_codec_dev (hardware-
+  //     verified, loud boards) plays with ENREFR = 0 (es8311_start);
+  //     f2191ea's ENREFR = 1 was a hypothesis that never fixed the
+  //     level - reverted 2026-12-24 (es8311.md 0X12).
   // 12. 0X13 = 0X00: HPSW(4) = 0 - line-out drive (es8311.md 0X13); the
   //     board amp taps the line-out node. HP drive (0X10) was tried first
   //     and left the level barely audible (user test 2026-12-22).
@@ -186,10 +190,12 @@ static bool es8311_init_seq(void) {
   if (!es8311_write_reg(0x02, 0x00)) return false;  // MCLK pre-div = 1
   if (!es8311_write_reg(0x05, 0x03)) return false;  // DAC MCLK div = 4 (64*fs)
   if (!es8311_write_reg(0x09, 0x0C)) return false;  // SDP in: 16-bit I2S
+  if (!es8311_write_reg(0x10, 0x1F)) return false;  // IBIAS_SW[3:2] = 3: max analog bias (library value)
+  if (!es8311_write_reg(0x11, 0x7F)) return false;  // VSEL[6:0] = 0x7F (library value; DS: internal use)
   if (!es8311_write_reg(0x0B, 0x00)) return false;  // power-up state A/B clear
   if (!es8311_write_reg(0x0C, 0x00)) return false;  // power-up state C clear
-  if (!es8311_write_reg(0x0D, 0x36)) return false;  // analog + DAC VREF on
-  if (!es8311_write_reg(0x12, 0x01)) return false;  // DAC core + output ref on
+  if (!es8311_write_reg(0x0D, 0x32)) return false;  // analog + DAC VREF on, internal ref off
+  if (!es8311_write_reg(0x12, 0x00)) return false;  // DAC on, ENREFR off (library value)
   if (!es8311_write_reg(0x13, 0x00)) return false;  // line-out drive
   delay(50);                                        // VMID settle
   if (!es8311_write_reg(0x31, 0x00)) return false;  // unmute DAC
@@ -222,8 +228,8 @@ bool es8311_init(void) {
   // 0X00 (RESET) is excluded - self-clearing, not a readback target.
   static const uint8_t wr[][2] = {
     {0x01, 0x37}, {0x02, 0x00}, {0x05, 0x03}, {0x09, 0x0C}, {0x0B, 0x00},
-    {0x0C, 0x00}, {0x0D, 0x36}, {0x12, 0x01}, {0x13, 0x00}, {0x31, 0x00},
-    {0x32, 0xBF}, {0x37, 0x48},
+    {0x0C, 0x00}, {0x0D, 0x32}, {0x10, 0x1F}, {0x11, 0x7F}, {0x12, 0x00},
+    {0x13, 0x00}, {0x31, 0x00}, {0x32, 0xBF}, {0x37, 0x48},
   };
   unsigned ok = 0;
   for (unsigned i = 0; i < sizeof(wr) / sizeof(wr[0]); i++) {
