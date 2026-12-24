@@ -144,10 +144,16 @@ static bool es8311_init_seq(void) {
   //    (MCLK from the MCLK pin, es8311.md 0X01).
   // 5. 0X02 = 0X00: DIV_PRE = 0, MULT_PRE = 0 => dig_mclk = MCLK = 256 x fs
   //    (es8311.md 0X02).
-  // 6. 0X05 = 0X03: DIV_CLKDAC[3:0] = 3 => dac_mclk = dig_mclk / (3 + 1) =
-  //    64 x fs, matching the DAC_OSR default of 16 (64 x fs, es8311.md 0X04;
-  //    divider = register value + 1). Open item B: the alternative
-  //    (0X04 = 0X40, 0X05 = 0X00) is hardware-decided.
+  // 6. 0X05 = 0X00: DIV_CLKDAC[3:0] = 0 => dac_mclk = dig_mclk = 256 x fs
+  //    (divider = register value + 1; es8311.md 0X05). The vendor UG
+  //    configuration examples and esp_codec_dev (hardware-verified loud
+  //    boards) both run the DAC modulator at full MCLK. Our earlier
+  //    0X03 (64 x fs, derived from the DAC_OSR = 16 default) was the
+  //    last untested output-side clock delta vs the loud reference -
+  //    changed 2026-12-24 as a diagnostic. DIV_CLKADC[7:4] = 0 either
+  //    way (no ADC path). 0X06-0X08 stay at defaults: master-mode
+  //    dividers, irrelevant in slave mode (0X06 default 0X03 and 0X08
+  //    default 0XFF already equal the library's written values).
   // 7. 0X09 = 0X0C: SDP in - left channel to DAC (SEL = 0), unmuted, normal
   //    polarity, 16-bit word length (WL = 3), I2S format (FMT = 0).
   // 8. 0X0A left at its power-on default: playback-only, the codec's SDP out
@@ -188,7 +194,7 @@ static bool es8311_init_seq(void) {
   if (!es8311_write_reg(0x00, 0x80)) return false;  // release resets, CSM_ON=1
   if (!es8311_write_reg(0x01, 0x37)) return false;  // clocks on (DAC path)
   if (!es8311_write_reg(0x02, 0x00)) return false;  // MCLK pre-div = 1
-  if (!es8311_write_reg(0x05, 0x03)) return false;  // DAC MCLK div = 4 (64*fs)
+  if (!es8311_write_reg(0x05, 0x00)) return false;  // DAC MCLK div = 1 (256*fs, library value)
   if (!es8311_write_reg(0x09, 0x0C)) return false;  // SDP in: 16-bit I2S
   if (!es8311_write_reg(0x10, 0x1F)) return false;  // IBIAS_SW[3:2] = 3: max analog bias (library value)
   if (!es8311_write_reg(0x11, 0x7F)) return false;  // VSEL[6:0] = 0x7F (library value; DS: internal use)
@@ -214,6 +220,16 @@ bool es8311_init(void) {
     return false;  // I2S still works; analog path dead (§4.4)
   }
   if (!es8311_probe()) return false;  // warned inside; codec stays absent
+  // Diagnostic bus scan (2026-12-24): log every other I2C device ACK in
+  // 0x08-0x77 so a missed component (smart amp, mixer, EEPROM...) cannot
+  // hide. Non-fatal and codec-independent: the probe above already found
+  // and verified the ES8311; this only enriches the boot log.
+  for (uint8_t addr = 0x08; addr <= 0x77; addr++) {
+    if (i2cWrite(ES8311_I2C_PORT, addr, NULL, 0, ES8311_I2C_TIMEOUT_MS) == ESP_OK) {
+      Serial.printf("audio: I2C bus scan: ACK 0x%02X%s\n", addr,
+                    addr == s_es8311_addr ? " (ES8311)" : "");
+    }
+  }
   s_es8311_present = true;
   if (!es8311_init_seq()) {
     s_es8311_present = false;  // NACK mid-sequence: codec unusable (§4.4)
@@ -227,7 +243,7 @@ bool es8311_init(void) {
   // 2026-12-22): a mismatch means a lost I2C write or a masked register.
   // 0X00 (RESET) is excluded - self-clearing, not a readback target.
   static const uint8_t wr[][2] = {
-    {0x01, 0x37}, {0x02, 0x00}, {0x05, 0x03}, {0x09, 0x0C}, {0x0B, 0x00},
+    {0x01, 0x37}, {0x02, 0x00}, {0x05, 0x00}, {0x09, 0x0C}, {0x0B, 0x00},
     {0x0C, 0x00}, {0x0D, 0x32}, {0x10, 0x1F}, {0x11, 0x7F}, {0x12, 0x00},
     {0x13, 0x00}, {0x31, 0x00}, {0x32, 0xBF}, {0x37, 0x48},
   };
