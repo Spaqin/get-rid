@@ -173,9 +173,17 @@ static bool es8311_init_seq(void) {
   //     verified, loud boards) plays with ENREFR = 0 (es8311_start);
   //     f2191ea's ENREFR = 1 was a hypothesis that never fixed the
   //     level - reverted 2026-12-24 (es8311.md 0X12).
-  // 12. 0X13 = 0X00: HPSW(4) = 0 - line-out drive (es8311.md 0X13); the
-  //     board amp taps the line-out node. HP drive (0X10) was tried first
-  //     and left the level barely audible (user test 2026-12-22).
+  // 12. 0X13 = 0X10: HPSW(4) = 1 - HP drive. RETEST 2026-12-25: this is
+  //     the ONLY output-path register that differs from the loud library
+  //     reference (es8311_open writes 0X13 = 0X10 unconditionally; 0X10,
+  //     0X11, 0X12 all already match). The earlier rejection (user test
+  //     2026-12-22, "HP drive barely audible") ran on a pre-0x05-fix /
+  //     pre-PA-settle / pre-full-scale-beep baseline and is not
+  //     trustworthy. HYPOTHESIS - the board amp is fed from the HP node,
+  //     so line-out drive leaves it ~40 dB weak (user estimate); not yet
+  //     confirmed on the corrected baseline. UG: analog output path =
+  //     DAC -> volume -> fully differential output + headphone amp
+  //     (es8311.md 0X13).
   // 13. >= 50 ms VMID / power-up settle.
   // 14. 0X31 = 0X00: DAC_DSMMUTE(6) = 0, DAC_DEMMUTE(5) = 0 - explicit
   //     unmute (both are already 0 at power-on, es8311.md 0X31).
@@ -210,7 +218,7 @@ static bool es8311_init_seq(void) {
   if (!es8311_write_reg(0x0C, 0x00)) return false;  // power-up state C clear
   if (!es8311_write_reg(0x0D, 0x32)) return false;  // analog + DAC VREF on, internal ref off
   if (!es8311_write_reg(0x12, 0x00)) return false;  // DAC on, ENREFR off (library value)
-  if (!es8311_write_reg(0x13, 0x00)) return false;  // line-out drive
+  if (!es8311_write_reg(0x13, 0x10)) return false;  // HP drive (retest)
   delay(50);                                        // VMID settle
   if (!es8311_write_reg(0x31, 0x00)) return false;  // unmute DAC
   if (!es8311_write_reg(0x32, 0xD7)) return false;  // +12 dB diagnostic
@@ -253,7 +261,7 @@ bool es8311_init(void) {
   static const uint8_t wr[][2] = {
     {0x01, 0x37}, {0x02, 0x00}, {0x05, 0x00}, {0x09, 0x0C}, {0x0B, 0x00},
     {0x0C, 0x00}, {0x0D, 0x32}, {0x10, 0x1F}, {0x11, 0x7F}, {0x12, 0x00},
-    {0x13, 0x00}, {0x31, 0x00}, {0x32, 0xD7}, {0x37, 0x48},
+    {0x13, 0x10}, {0x31, 0x00}, {0x32, 0xD7}, {0x37, 0x48},
   };
   unsigned ok = 0;
   for (unsigned i = 0; i < sizeof(wr) / sizeof(wr[0]); i++) {
