@@ -179,10 +179,18 @@ static bool es8311_init_seq(void) {
   // 13. >= 50 ms VMID / power-up settle.
   // 14. 0X31 = 0X00: DAC_DSMMUTE(6) = 0, DAC_DEMMUTE(5) = 0 - explicit
   //     unmute (both are already 0 at power-on, es8311.md 0X31).
-  // 15. 0X32 = 0XBF: DAC_VOLUME = 0 dB (0.5 dB/step). The power-on default
-  //     0X00 = -95.5 dB was the faint-audio root cause; the +32 dB diagnostic
-  //     (59df221) is replaced now that ENREFR + line-out drive are in place
-  //     (es8311.md 0X32). User volume stays ESP32-side (audioBeep scaling).
+  // 15. 0X32 = 0XD7: DAC_VOLUME = +12 dB (0.5 dB/step; UG 11.3 range
+  //     -95.5..+32 dB). Diagnostic 2026-12-25: the corrected baseline
+  //     (PA settle + 0x05=0x00 + full-scale beeps) is still ear-level,
+  //     and the library reference ran its DAC at only ~-5 dB (test board
+  //     set_out_vol(90) over the {0->-50, 100->0} default curve). This
+  //     tests whether the analog chain responds to digital headroom at
+  //     all: clearly louder => chain responds, set the final operating
+  //     point by ear; no change => the limit is the analog output stage /
+  //     PA, i.e. hardware parity with the reference. (59df221's +32 dB
+  //     ran on a pre-settle baseline; its result was never recorded.)
+  //     Speaker stress is acceptable for short beeps; back off once
+  //     audibility is confirmed. User volume stays ESP32-side.
   // 16. 0X37 = 0X48: DAC_RAMPRATE[7:4] = 4 (0.25 dB / 32 LRCK soft ramp,
   //     open item D pop protection); DAC_EQBYPASS(3) = 1 preserves the
   //     power-on default (es8311.md 0X37 header DEFAULT 0000 1000).
@@ -205,7 +213,7 @@ static bool es8311_init_seq(void) {
   if (!es8311_write_reg(0x13, 0x00)) return false;  // line-out drive
   delay(50);                                        // VMID settle
   if (!es8311_write_reg(0x31, 0x00)) return false;  // unmute DAC
-  if (!es8311_write_reg(0x32, 0xBF)) return false;  // 0 dB volume
+  if (!es8311_write_reg(0x32, 0xD7)) return false;  // +12 dB diagnostic
   if (!es8311_write_reg(0x37, 0x48)) return false;  // soft ramp + EQ bypass
   return true;
 }
@@ -245,7 +253,7 @@ bool es8311_init(void) {
   static const uint8_t wr[][2] = {
     {0x01, 0x37}, {0x02, 0x00}, {0x05, 0x00}, {0x09, 0x0C}, {0x0B, 0x00},
     {0x0C, 0x00}, {0x0D, 0x32}, {0x10, 0x1F}, {0x11, 0x7F}, {0x12, 0x00},
-    {0x13, 0x00}, {0x31, 0x00}, {0x32, 0xBF}, {0x37, 0x48},
+    {0x13, 0x00}, {0x31, 0x00}, {0x32, 0xD7}, {0x37, 0x48},
   };
   unsigned ok = 0;
   for (unsigned i = 0; i < sizeof(wr) / sizeof(wr[0]); i++) {
