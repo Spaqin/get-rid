@@ -20,7 +20,7 @@ typedef struct {
   char display_type[8];      // "text" | "gui"
   char log_system[8];        // "new" | "append"
   uint8_t led_brightness;    // 0-100
-  uint8_t beep_volume;       // 0-100
+  uint8_t volume;            // 0-100 master volume (I2S: codec DAC; tone(): unused)
   uint8_t lcd_backlight;     // 0-100 (E32N28P LCD backlight PWM duty; F3)
   float battery_divider_ratio; // 1.0-5.0
   uint8_t dronetype_count;

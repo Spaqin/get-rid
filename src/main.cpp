@@ -615,7 +615,7 @@ void setup() {
   sdLogInit();  // F2: pick/open Log-N per log_system, write boot marker
   ledSetBrightness(configGet()->led_brightness);
   // F5: audio backend init (E32N28P: PA enable + I2S TX). After configLoad()
-  // so beep_volume is available; no-op on boards whose audioBeep is tone().
+  // so volume is available; no-op on boards whose audioBeep is tone().
   audioInit();
 #endif
 

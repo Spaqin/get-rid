@@ -24,7 +24,7 @@ void audioOff(void) {
 #include <ESP_I2S.h>
 #include <SD_MMC.h>  // F6: WAV file access (SD card)
 #include "es8311.h"  // ES8311 codec control (E32N28P only; gated below)
-#include "config.h"  // configGet()->beep_volume
+#include "config.h"  // configGet()->volume (master volume -> codec DAC)
 
 // Bundled ESP_I2S (core 3.3.13) has no global I2S object and no I2S_MODE_TX:
 // TX-only is I2S_MODE_STD with din = -1 (see the framework Simple_tone
@@ -48,6 +48,16 @@ static void audioWarnOnce(const char *msg) {
   }
 }
 
+// Config volume (0-100) -> ES8311 DAC_VOLUME register (0X32). Curve: the
+// esp_codec_dev default ({0 -> -50 dB, 100 -> 0 dB}, linear in dB) - the
+// curve the verified-loud reference ran; the register is linear 0.5 dB/step
+// with 0XBF = 0 dB. So vol 0 -> 0X00 (-95.5 dB, effectively muted);
+// vol 1..100 -> dB = -50 + vol/2 -> reg = 91 + vol (vol 100 -> 0XBF = 0 dB).
+static uint8_t volToDacReg(uint8_t vol) {
+  if (vol == 0) return 0x00;
+  return (uint8_t)(91 + vol);
+}
+
 bool audioInit(void) {
   // PA enable: LOW = amp enabled. The amp stays OFF (HIGH) here and only
   // goes low around actual sound (audioBeep / audioPlayWav), so the idle
@@ -68,19 +78,21 @@ bool audioInit(void) {
   // working, the analog path is simply dead (§4.4). Success steers the codec
   // only; the amp is gated per sound.
   es8311_init();  // steers the codec only; amp stays off until sound
+  // User volume is codec-side (2026-12-26 task): map config "volume" (0-100)
+  // to the ES8311 DAC_VOLUME register once, here. Beep and WAV samples are
+  // always full scale; this register is the only output level control
+  // (beep_volume and its software amplitude scaling are gone).
+  es8311_set_dac_volume(volToDacReg(configGet()->volume));
   return true;
 }
 
 void audioBeep(uint16_t freq_hz, uint32_t duration_ms) {
   if (!s_audio_ready) return;  // init failed: silent no-op (warning already out)
 
-  // Amplitude: FORCED full scale (user request 2026-12-24) -
-  // beep_volume is ignored so the config cannot be a variable in the
-  // level investigation. The boot log already printed vol=100, so the
-  // amplitude should not change; this only removes the doubt. The
-  // square wave below swings +/- amp, the most energy the DAC can emit
-  // (the library's verified-loud reference tone peaks at only
-  // -14.4 dBFS, so raw level is not the issue - delivery is).
+  // Amplitude: always full scale (2026-12-26 task) - the beep carries no
+  // software volume anymore; the output level is set solely by the ES8311
+  // DAC_VOLUME register (config "volume", applied once in audioInit()).
+  // The square wave below swings +/- amp, the most energy the DAC can emit.
   const int16_t amp = 32767;
 
   // Square wave via phase accumulator: flip sign every half period.
@@ -92,7 +104,7 @@ void audioBeep(uint16_t freq_hz, uint32_t duration_ms) {
 
   static int16_t buf[512];  // 1 KB; generated in chunks, written until done
   // Amp gate: PA low only while sound is actually generated (user request
-  // 2026-12-22); a zero-volume beep stays silent with the amp off.
+  // 2026-12-22). The beep is always full scale, so the gate is always on.
   if (amp > 0) digitalWrite(I2S_PA_PIN, LOW);
   // PA settle (diagnostic 2026-12-24, HYPOTHESIS - not yet confirmed):
   // the amp's enable-to-audio delay is unknown. esp_codec_dev's PA flow

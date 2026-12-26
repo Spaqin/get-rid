@@ -65,10 +65,10 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 ### Audio Alerts (I2S — E32N28P)
 - **Onboard I2S amp:** the E32N28P drives its built-in amp + speaker over I2S — IO1 amp enable (active low), IO4 MCLK, IO5 BCLK, IO7 LRCK, IO8 DOUT
 - **Same sounds as XIAO:** detection (3 quick beeps), heartbeat (2 soft blips) and the boot tone use the same frequencies and durations as the XIAO `tone()` path — only the output stage differs
-- **Volume:** `beep_volume` (0–100, default 80) scales the beep amplitude; `0` is silent
+- **Volume:** `volume` (0–100, default 80) is the master output volume, applied through the ES8311 DAC; beeps and WAVs play at full scale and are scaled by this setting; `0` is silent
 - **Per-drone WAV alerts:** a dronetype's `audio_path` points at a WAV on the card and replaces the detection beep when that MAC matches (OUI `oui` key, `"*"` wildcard fallback); an unmatched MAC or empty `audio_path` keeps the beeps
 - **WAV requirements:** PCM (format 1), 16-bit, **mono**, any common sample rate — the I2S clock is reconfigured to the file's rate for playback and restored to 44100 Hz afterwards
-- **WAV volume:** WAVs play at their recorded amplitude — `beep_volume` scales only the beeps, not WAV files
+- **WAV volume:** WAVs play at their recorded amplitude; the `volume` setting scales everything — beeps and WAV alike — through the codec DAC
 - **Fallback:** a missing, corrupt, or unplayable WAV falls back to the beep sequence above (one console note per failure)
 - **Boot chime:** `/audio/boot.wav` plays at boot when present — a no-drone test path for the WAV pipeline; otherwise the boot tone plays
 - **XIAO boards:** keep the plain passive-buzzer `tone()` path, unchanged
@@ -94,7 +94,7 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 - **Keys:**
   - `displaytype` — `"text"` (default) or `"gui"`
   - `led_brightness` — 0–100 (default 70)
-  - `beep_volume` — 0–100 (default 80)
+  - `volume` — 0–100 (default 80; master output volume via the ES8311 DAC; beeps/WAV play at full scale)
   - `lcd_backlight` — 0–100 (default 100; E32N28P LCD backlight PWM duty, applied at boot; 0 = backlight off)
   - `log_system` — `"new"` (default) or `"append"`
   - `battery_divider_ratio` — 1.0–5.0 (default 2.0)
@@ -105,7 +105,7 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
   {
     "displaytype": "text",
     "led_brightness": 70,
-    "beep_volume": 80,
+    "volume": 80,
     "lcd_backlight": 100,
     "log_system": "new",
     "battery_divider_ratio": 2.0,

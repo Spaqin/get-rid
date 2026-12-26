@@ -27,10 +27,9 @@ bool es8311_init(void);
 // before the amp is disabled (speaker pop). No-op when the codec is absent.
 void es8311_mute(bool on);
 
-// Write 0X32 DAC_VOLUME (0.5 dB/step, 0XBF = 0 dB). User volume stays
-// ESP32-side (beep amplitude scaling from config beep_volume); this helper
-// exists so volume can move codec-side later without rework. No-op when the
-// codec is absent.
+// Write 0X32 DAC_VOLUME (0.5 dB/step, 0XBF = 0 dB). User volume is codec-side
+// since 2026-12-26: audioInit() maps config "volume" (0-100) through this
+// helper once after init. No-op when the codec is absent.
 void es8311_set_dac_volume(uint8_t v);
 
 // Per-rate hook: intentional no-op stub - the MCLK/LRCK ratio is constant
