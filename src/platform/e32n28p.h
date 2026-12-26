@@ -18,9 +18,9 @@
 #define I2S_PA_PIN    1   /* active LOW */
 #define I2S_MCLK_PIN  4
 #define I2S_BCLK_PIN  5
-#define I2S_DOUT_PIN  6
+#define I2S_DOUT_PIN  8   /* was 6: DACDAT=IO8 per reference wiring */
 #define I2S_LRCK_PIN  7
-#define I2S_DIN_PIN   8   /* unused (RX path) */
+#define I2S_DIN_PIN   6   /* unused (RX path); was 8 */
 
 // ES8311 codec control bus (E32N28P.txt: IIC SDA = IO16, SCL = IO15).
 #define I2C_SDA_PIN   16
