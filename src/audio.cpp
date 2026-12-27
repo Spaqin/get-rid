@@ -51,8 +51,9 @@ static void audioWarnOnce(const char *msg) {
 // Config volume (0-100) -> ES8311 DAC_VOLUME register (0X32). Curve: the
 // esp_codec_dev default ({0 -> -50 dB, 100 -> 0 dB}, linear in dB) - the
 // curve the verified-loud reference ran; the register is linear 0.5 dB/step
-// with 0XBF = 0 dB. So vol 0 -> 0X00 (-95.5 dB, effectively muted);
-// vol 1..100 -> dB = -50 + vol/2 -> reg = 91 + vol (vol 100 -> 0XBF = 0 dB).
+// with 0XBF = 0 dB. vol 1..100 -> dB = -50 + vol/2 -> reg = 91 + vol
+// (vol 100 -> 0XBF = 0 dB). vol 0 never reaches here: audioInit() disables
+// the whole path at volume 0 first; the 0X00 below is just a defensive floor.
 static uint8_t volToDacReg(uint8_t vol) {
   if (vol == 0) return 0x00;
   return (uint8_t)(91 + vol);
@@ -65,6 +66,13 @@ bool audioInit(void) {
   // 2026-12-22). Every failure path leaves the amp disabled, as before.
   pinMode(I2S_PA_PIN, OUTPUT);
   digitalWrite(I2S_PA_PIN, HIGH);  // amp off during bring-up
+  // volume 0 disables the audio path entirely (user request 2026-12-26):
+  // no I2S TX, no codec bring-up, amp stays off. s_audio_ready stays false,
+  // so beeps/WAV/audioOff are silent no-ops and the device keeps scanning.
+  if (configGet()->volume == 0) {
+    Serial.printf("audio: disabled (volume 0)\n");
+    return false;  // amp stays HIGH (disabled), same end state as a failure
+  }
   s_i2s.setPins(I2S_BCLK_PIN, I2S_LRCK_PIN, I2S_DOUT_PIN, -1, I2S_MCLK_PIN);
   if (!s_i2s.begin(I2S_MODE_STD, s_i2s_rate, I2S_DATA_BIT_WIDTH_16BIT,
                    I2S_SLOT_MODE_MONO)) {

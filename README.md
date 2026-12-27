@@ -65,7 +65,7 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 ### Audio Alerts (I2S — E32N28P)
 - **Onboard I2S amp:** the E32N28P drives its built-in amp + speaker over I2S — IO1 amp enable (active low), IO4 MCLK, IO5 BCLK, IO7 LRCK, IO8 DOUT
 - **Same sounds as XIAO:** detection (3 quick beeps), heartbeat (2 soft blips) and the boot tone use the same frequencies and durations as the XIAO `tone()` path — only the output stage differs
-- **Volume:** `volume` (0–100, default 80) is the master output volume, applied through the ES8311 DAC; beeps and WAVs play at full scale and are scaled by this setting; `0` is silent
+- **Volume:** `volume` (0–100, default 80) is the master output volume, applied through the ES8311 DAC; beeps and WAVs play at full scale and are scaled by this setting; `0` disables the audio path entirely
 - **Per-drone WAV alerts:** a dronetype's `audio_path` points at a WAV on the card and replaces the detection beep when that MAC matches (OUI `oui` key, `"*"` wildcard fallback); an unmatched MAC or empty `audio_path` keeps the beeps
 - **WAV requirements:** PCM (format 1), 16-bit, **mono**, any common sample rate — the I2S clock is reconfigured to the file's rate for playback and restored to 44100 Hz afterwards
 - **WAV volume:** WAVs play at their recorded amplitude; the `volume` setting scales everything — beeps and WAV alike — through the codec DAC

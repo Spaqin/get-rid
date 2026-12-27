@@ -10,8 +10,9 @@
 // playback on top of this layer.
 
 // Bring up the audio path (I2S: PA enable + TX 44.1 kHz 16-bit mono).
-// Returns false on failure - beeps then become silent no-ops and the device
-// keeps scanning. Always true on the tone() boards (no-op).
+// Returns false on failure, or when volume is 0 (audio path disabled) -
+// beeps/WAV then become silent no-ops and the device keeps scanning.
+// Always true on the tone() boards (no-op).
 bool audioInit(void);
 
 // One square-wave beep: freq_hz for duration_ms, at full scale (output level
