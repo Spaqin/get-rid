@@ -6,7 +6,7 @@
 // false. Contract: never auto-format the card; mount failure degrades
 // gracefully (one console line, scanning continues); logging is additive to
 // UART (SD + UART when a card is present, UART only otherwise; UART JSON
-// output stays byte-identical). See spec §4/§6.
+// output stays byte-identical).
 bool sdInit(void);     // mount SDMMC 1-bit at /sd; false on no card/error
 bool sdMounted(void);  // true after a successful sdInit
 

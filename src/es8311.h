@@ -8,18 +8,17 @@
 // platform in this repo has one. Importers gate on the driver selector
 // (audio.cpp includes this only inside its BUZZER_DRIVER_I2S branch); the
 // stubs below keep the module a compile-to-nothing empty TU elsewhere
-// (capability-gating rule, AGENT_INSTRUCTIONS §5.1).
+// (capability-gating rule).
 //
-// API per es8311_driver_spec.md §5: primitives, not patterns. MCLK = 256 x fs
-// at every sample rate, so the codec needs no per-rate reconfiguration
-// (spec §4.3) - see es8311_set_sample_rate().
+// API: primitives, not patterns. MCLK = 256 x fs at every sample rate, so the
+// codec needs no per-rate reconfiguration.
 
 #if BUZZER_DRIVER == BUZZER_DRIVER_I2S
 
 // I2C bus init (I2C_SDA_PIN / I2C_SCL_PIN) + chip-ID probe + the playback-only
 // power-up sequence. Returns true only when the codec answered and the whole
 // sequence completed. Any failure warns once internally and degrades
-// gracefully (spec §4.4): the caller keeps running and only the analog path
+// gracefully: the caller keeps running and only the analog path
 // is dead. Never crashes, never retries.
 bool es8311_init(void);
 
@@ -27,21 +26,15 @@ bool es8311_init(void);
 // before the amp is disabled (speaker pop). No-op when the codec is absent.
 void es8311_mute(bool on);
 
-// Write 0X32 DAC_VOLUME (0.5 dB/step, 0XBF = 0 dB). User volume is codec-side
-// since 2026-12-26: audioInit() maps config "volume" (0-100) through this
+// Write 0X32 DAC_VOLUME (0.5 dB/step, 0XBF = 0 dB). User volume is codec-side:
+// audioInit() maps config "volume" (0-100) through this
 // helper once after init. No-op when the codec is absent.
 void es8311_set_dac_volume(uint8_t v);
-
-// Per-rate hook: intentional no-op stub - the MCLK/LRCK ratio is constant
-// (256 x fs at every rate). Implement only if open item C (hardware
-// pitch/speed errors at non-44.1 kHz rates) shows it is needed.
-void es8311_set_sample_rate(uint32_t hz);
 
 #else  // no codec on this platform: the module compiles to nothing
 
 inline bool es8311_init(void) { return false; }
 inline void es8311_mute(bool on) { (void)on; }
 inline void es8311_set_dac_volume(uint8_t v) { (void)v; }
-inline void es8311_set_sample_rate(uint32_t hz) { (void)hz; }
 
 #endif

@@ -17,8 +17,8 @@
 
   static device_config_t s_config;
 
-  // Bounded copy (plan says "strlcpy"; this toolchain declares no strlcpy,
-  // snprintf is the equivalent - see ledger ruling).
+  // Bounded copy (this toolchain declares no strlcpy; snprintf is the
+  // equivalent).
   static void copyBounded(char *dst, size_t dstsz, const char *src) {
     if (!src) { dst[0] = '\0'; return; }
     snprintf(dst, dstsz, "%s", src);
@@ -61,10 +61,10 @@
       Serial.println("config: using defaults");
       return false;
     }
-    // Plan text says "JsonDocument doc;" but ArduinoJson 6's base JsonDocument
-    // has a protected ctor/dtor - DynamicJsonDocument (heap) is the valid form
-    // (see ledger ruling). 8 KiB pool covers 16 full dronetype entries with
-    // headroom; an oversized file fails soft (NoMemory -> defaults + warning).
+    // ArduinoJson 6's base JsonDocument has a protected ctor/dtor -
+    // DynamicJsonDocument (heap) is the valid form. 8 KiB pool covers 16 full
+    // dronetype entries with headroom; an oversized file fails soft
+    // (NoMemory -> defaults + warning).
     DynamicJsonDocument doc(8192);
     DeserializationError err = deserializeJson(doc, f);
     f.close();

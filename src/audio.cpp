@@ -32,11 +32,8 @@ void audioOff(void) {
 // playback can update it to the file's sample rate.
 static I2SClass s_i2s;
 static uint32_t s_i2s_rate = 44100;
-// Diagnostic 2026-12-24: wait this long after enabling the amp and
-// before the first sample, so a PA soft-start ramp cannot swallow a
-// short beep. The E32N28P board file names no PA chip, so the ramp is
-// unknown; esp_codec_dev's own 10 s test tone hides any ramp, our
-// 100-200 ms beeps do not. See audioBeep().
+// Wait this long after enabling the amp and before the first sample, so a
+// PA soft-start ramp cannot swallow a short beep.
 #define I2S_PA_SETTLE_MS 300
 static bool s_audio_ready = false;
 static bool s_warned = false;
@@ -48,12 +45,12 @@ static void audioWarnOnce(const char *msg) {
   }
 }
 
-// Config volume (0-100) -> ES8311 DAC_VOLUME register (0X32). Curve: the
-// esp_codec_dev default ({0 -> -50 dB, 100 -> 0 dB}, linear in dB) - the
-// curve the verified-loud reference ran; the register is linear 0.5 dB/step
-// with 0XBF = 0 dB. vol 1..100 -> dB = -50 + vol/2 -> reg = 91 + vol
-// (vol 100 -> 0XBF = 0 dB). vol 0 never reaches here: audioInit() disables
-// the whole path at volume 0 first; the 0X00 below is just a defensive floor.
+// Config volume (0-100) -> ES8311 DAC_VOLUME register (0x32). Curve: the
+// esp_codec_dev default ({0 -> -50 dB, 100 -> 0 dB}, linear in dB); the
+// register is linear 0.5 dB/step with 0xBF = 0 dB. vol 1..100 ->
+// dB = -50 + vol/2 -> reg = 91 + vol (vol 100 -> 0xBF = 0 dB). vol 0 never
+// reaches here: audioInit() disables the whole path at volume 0 first; the
+// 0x00 below is just a defensive floor.
 static uint8_t volToDacReg(uint8_t vol) {
   if (vol == 0) return 0x00;
   return (uint8_t)(91 + vol);
@@ -62,11 +59,11 @@ static uint8_t volToDacReg(uint8_t vol) {
 bool audioInit(void) {
   // PA enable: LOW = amp enabled. The amp stays OFF (HIGH) here and only
   // goes low around actual sound (audioBeep / audioPlayWav), so the idle
-  // state is true silence instead of the codec's noise floor (user report
-  // 2026-12-22). Every failure path leaves the amp disabled, as before.
+  // state is true silence instead of the codec's noise floor. Every failure
+  // path leaves the amp disabled, as before.
   pinMode(I2S_PA_PIN, OUTPUT);
   digitalWrite(I2S_PA_PIN, HIGH);  // amp off during bring-up
-  // volume 0 disables the audio path entirely (user request 2026-12-26):
+  // volume 0 disables the audio path entirely:
   // no I2S TX, no codec bring-up, amp stays off. s_audio_ready stays false,
   // so beeps/WAV/audioOff are silent no-ops and the device keeps scanning.
   if (configGet()->volume == 0) {
@@ -80,16 +77,15 @@ bool audioInit(void) {
     return false;  // amp stays HIGH (disabled), same end state as before
   }
   s_audio_ready = true;
-  // Codec bring-up last (spec §6): the ES8311 only steers the analog path.
+  // Codec bring-up last: the ES8311 only steers the analog path.
   // es8311_init() owns the I2C bus init, probe and power-up sequence; on any
   // failure it warns once and audioInit() still returns true - I2S keeps
-  // working, the analog path is simply dead (§4.4). Success steers the codec
+  // working, the analog path is simply dead. Success steers the codec
   // only; the amp is gated per sound.
   es8311_init();  // steers the codec only; amp stays off until sound
-  // User volume is codec-side (2026-12-26 task): map config "volume" (0-100)
-  // to the ES8311 DAC_VOLUME register once, here. Beep and WAV samples are
-  // always full scale; this register is the only output level control
-  // (beep_volume and its software amplitude scaling are gone).
+  // User volume is codec-side: map config "volume" (0-100) to the ES8311
+  // DAC_VOLUME register once, here. Beep and WAV samples are always full
+  // scale; this register is the only output level control.
   es8311_set_dac_volume(volToDacReg(configGet()->volume));
   return true;
 }
@@ -97,10 +93,6 @@ bool audioInit(void) {
 void audioBeep(uint16_t freq_hz, uint32_t duration_ms) {
   if (!s_audio_ready) return;  // init failed: silent no-op (warning already out)
 
-  // Amplitude: always full scale (2026-12-26 task) - the beep carries no
-  // software volume anymore; the output level is set solely by the ES8311
-  // DAC_VOLUME register (config "volume", applied once in audioInit()).
-  // The square wave below swings +/- amp, the most energy the DAC can emit.
   const int16_t amp = 32767;
 
   // Square wave via phase accumulator: flip sign every half period.
@@ -111,18 +103,8 @@ void audioBeep(uint16_t freq_hz, uint32_t duration_ms) {
   uint32_t total = (uint32_t)((uint64_t)s_i2s_rate * duration_ms / 1000U);
 
   static int16_t buf[512];  // 1 KB; generated in chunks, written until done
-  // Amp gate: PA low only while sound is actually generated (user request
-  // 2026-12-22). The beep is always full scale, so the gate is always on.
+  // Amp gate: PA low only while sound is actually generated
   if (amp > 0) digitalWrite(I2S_PA_PIN, LOW);
-  // PA settle (diagnostic 2026-12-24, HYPOTHESIS - not yet confirmed):
-  // the amp's enable-to-audio delay is unknown. esp_codec_dev's PA flow
-  // has no delay either, but its reference tone is 10 s long, so a ramp
-  // would be inaudible there; a 100-200 ms beep that starts the instant
-  // the amp is enabled can be swallowed whole - which would explain
-  // "the beep is always less audible than the WAV" (a long file loses
-  // only its first milliseconds). If the beep level rises with this
-  // delay, the PA ramp is confirmed: then tune I2S_PA_SETTLE_MS or keep
-  // the amp permanently enabled instead of gating it per sound.
   if (amp > 0) delay(I2S_PA_SETTLE_MS);
   uint32_t phase = 0;
   int16_t level = amp;  // start high
@@ -145,7 +127,7 @@ void audioOff(void) {
   if (!s_audio_ready) return;
   // Flush a short burst of zeros (write() blocks until the DMA has consumed
   // everything), then mute the codec and disable the amp (PA high) - muting
-  // before the amp switch avoids a speaker pop (spec §5).
+  // before the amp switch avoids a speaker pop.
   static const int16_t zeros[64] = {0};
   s_i2s.write(zeros, sizeof(zeros));
   es8311_mute(true);
@@ -260,8 +242,8 @@ bool audioPlayWav(const char *sd_path) {
   // consumed each buffer, so SD reads and playback run in lockstep. A data
   // size of 0xFFFFFFFF (streaming WAV) simply plays until EOF.
   static uint8_t buf[1024];
-  // Amp gate: PA low only while the file is streaming (user request
-  // 2026-12-22); closed again right after the last write.
+  // Amp gate: PA low only while the file is streaming; closed again right
+  // after the last write.
   digitalWrite(I2S_PA_PIN, LOW);
   uint32_t remaining = data_size;
   bool ok = true;

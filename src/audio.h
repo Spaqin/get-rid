@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// Audio layer (spec §6): primitives, not patterns. Callers own timing -
+// Audio layer: primitives, not patterns. Callers own timing -
 // buzzerTask keeps its vTaskDelay rhythm exactly as pre-F5.
 // XIAO boards (BUZZER_DRIVER_TONE): plain tone(BUZZER_PIN, ...) - unchanged.
 // E32N28P (BUZZER_DRIVER_I2S): I2S amp + speaker square wave at full scale;

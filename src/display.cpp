@@ -168,7 +168,7 @@ static void drawHeartbeat(void) {
 
 // --- F4 GUI -----------------------------------------------------------------
 
-// Layout (320x240 landscape, rotation 1): left = logo area (plan: 110x110,
+// Layout (320x240 landscape, rotation 1): left = logo area (110x110,
 // vertically centred), right = fixed setCursor text lines. At text size 2
 // (12x16 px/char) the right panel (x=120..319) fits 16 chars per line; every
 // line is snprintf-truncated to fit.
@@ -177,11 +177,11 @@ static void drawHeartbeat(void) {
 #define GUI_LOGO_X    4                          // small left margin
 #define GUI_LOGO_Y    ((240 - GUI_LOGO_H) / 2)   // = 65, vertically centred
 #define GUI_TEXT_X    120                        // right panel left edge
-#define GUI_BAND_ROWS 32                         // blit chunk height (plan: <= 32)
+#define GUI_BAND_ROWS 32                         // blit chunk height
 
 // Generic quadcopter icon - GFX primitives only, no external asset: body +
-// 4 rotor circles + arms, fitted into the given rect (signature per plan
-// Task 1 Produces). Used whenever no logo is available (missing/corrupt/
+// 4 rotor circles + arms, fitted into the given rect.
+// Used whenever no logo is available (missing/corrupt/
 // non-24-bit BMP, no dronetype match).
 static void displayDrawGenericQuad(int16_t x, int16_t y, int16_t w, int16_t h) {
   const int cx = x + w / 2;
@@ -203,15 +203,15 @@ static void displayDrawGenericQuad(int16_t x, int16_t y, int16_t w, int16_t h) {
                     3, ILI9341_WHITE);
 }
 
-// Minimal 24-bit uncompressed BMP reader (spec ruling 9.6). Accepts 'BM' +
+// Minimal 24-bit uncompressed BMP reader. Accepts 'BM' +
 // BITMAPINFOHEADER (biSize >= 40), 24 bpp, BI_RGB (compression == 0),
 // 1 plane; anything else -> false and the caller falls back to the generic
-// icon (corrupt/missing/non-24-bit files must not crash or hang - plan
-// Review Focus 5). Blit is band-by-band (<= GUI_BAND_ROWS rows) through
+// icon (corrupt/missing/non-24-bit files must not crash or hang).
+// Blit is band-by-band (<= GUI_BAND_ROWS rows) through
 // drawRGBBitmap - the pinned Adafruit GFX 2.0.1 has no pushImage, and
 // drawRGBBitmap is its RAM-resident equivalent (row-major RGB565,
 // top-to-bottom). Clip+centre: a logo larger than the area is centre-cropped,
-// a smaller one is centred on black (documented choice, plan Task 1 step 3).
+// a smaller one is centred on black.
 // No full framebuffer and no persistent allocation: one transient heap
 // buffer (~7.4 KB: band RGB565 + one BGR row scratch), freed before return -
 // buzzerTask's stack is only 4096 B, so nothing large may live on the stack.
@@ -293,7 +293,7 @@ static bool displayLoadLogo(const char *sd_path) {
   return ok;
 }
 
-// Header line: "Get-RID" + state tag (plan Task 1 step 4).
+// Header line: "Get-RID" + state tag.
 static void drawGuiHeader(const char *state) {
   tft.setTextSize(2);
   tft.setCursor(4, 4);
@@ -351,10 +351,10 @@ static void drawGuiDrone(const id_data &u) {
 
   tft.fillScreen(ILI9341_BLACK);
   bool logoOk = false;
-  if (dt != NULL && dt->graphic[0] != '\0') {  // plan Task 1 step 4
+  if (dt != NULL && dt->graphic[0] != '\0') {
     logoOk = displayLoadLogo(dt->graphic);
     if (!logoOk) {
-      // Review Focus 1: one console note, generic icon, no crash.
+      // One console note, generic icon, no crash.
       Serial.printf("display: logo load failed (%s) - generic icon\n",
                     dt->graphic);
     }
@@ -447,12 +447,12 @@ bool displayInit(void) {
   // the only failure we can detect. rst = -1 -> driver sends ILI9341 SWRESET.
   tft.begin();
   // This ILI9341V module shows complementary colors with the library's
-  // default (inversion off) - hardware-verified 2026-12-13: drawn red/green/
+  // default (inversion off) - drawn red/green/
   // blue fills appeared cyan/magenta/yellow and the cyan title appeared red.
   // INVSON (cmd 0x21) restores true colors.
   tft.invertDisplay(true);
   tft.setRotation(1);  // 320x240 landscape; rotation 1 vs 3: hardware check
-  // Boot screen follows displaytype (user ruling 2026-12-15): GUI mode shows
+  // Boot screen follows displaytype: GUI mode shows
   // the GUI idle screen instead of the F3 text splash - a text splash at boot
   // in GUI mode reads as "the GUI did not start". Text mode and XIAO boards
   // are unaffected (this block is BOARD_HAS_LCD-only; text path unchanged).
@@ -485,8 +485,8 @@ void displayShowState(display_state_t state, const id_data* uav) {
   s_currentState = state;
 
   // F4: renderer selection per config. Exact "gui" -> GUI renderer; any
-  // other value ("text", unknown, absent) -> F3 text renderer (Review
-  // Focus 4). configGet() is a static pointer read - safe per call.
+  // other value ("text", unknown, absent) -> F3 text renderer.
+  // configGet() is a static pointer read - safe per call.
   const bool gui =
       (strcmp(configGet()->display_type, "gui") == 0);
 

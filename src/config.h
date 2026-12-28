@@ -2,9 +2,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// Device configuration parsed from /config.json on the SD card (spec §5).
+// Device configuration parsed from /config.json on the SD card.
 // Every key is optional; absent/unreadable/malformed file -> built-in
-// defaults, device fully functional (standing ruling). ArduinoJson 6.
+// defaults, device fully functional. ArduinoJson 6.
 #define CONFIG_MAX_DRONE_TYPES 16
 
 typedef struct {
