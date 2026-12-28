@@ -38,6 +38,7 @@
 #include "id_data.h"  // shared decoded-drone record (moved out of this file)
 #include "display.h"  // LCD text renderer (stubs on boards without BOARD_HAS_LCD)
 #include "audio.h"    // I2S beep backend (BUZZER_DRIVER dispatch)
+#include "battery.h"  // Battery ADC layer (stubs on boards without BOARD_HAS_BATTERY_ADC)
 #if defined(BOARD_HAS_I2S_AUDIO)
   #include <SD_MMC.h>  // /audio/boot.wav pre-check (E32N28P only; the
                        // XIAO envs lib_ignore SD_MMC, so LDF cannot drag it in)
@@ -626,6 +627,17 @@ void setup() {
   // stub TU stays unreferenced on boards without a panel (GC'd, footprint identical).
   displayInit();
 #endif
+
+#if defined(BOARD_HAS_BATTERY_ADC)
+  // Battery ADC (IO9, 11 dB attenuation). After displayInit so the widget
+  // draw below lands on an initialized panel. Capability-gated like every
+  // other feature hook (the XIAO stub TU stays unreferenced - footprint
+  // identical).
+  batteryInit();
+#if defined(BOARD_HAS_LCD)
+  displayShowBattery();  // widget on the boot screen right away (not after the first 30 s tick)
+#endif
+#endif
   
   // Boot sound and LED flash to confirm device is ready. On I2S boards
   // with a card, /audio/boot.wav plays as a boot chime when present - the
@@ -690,6 +702,19 @@ void setup() {
 
 void loop() {
   unsigned long current_millis = millis();
+  
+#if defined(BOARD_HAS_LCD) && defined(BOARD_HAS_BATTERY_ADC)
+  // Battery widget refresh every 30 s: light redraw (widget only, no
+  // full-screen flicker). loop() context only - same task as the display
+  // layer's other callers (both pinned to core 1 on this board); no new
+  // task, no lock, no allocation per read (battery.cpp averages 8 ADC
+  // samples on the stack).
+  static unsigned long last_battery_refresh = 0;
+  if (current_millis - last_battery_refresh >= 30000UL) {
+    last_battery_refresh = current_millis;
+    displayShowBattery();
+  }
+#endif
   
   // Status message every 60 seconds
   if ((current_millis - last_status) > 60000UL) {
