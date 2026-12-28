@@ -17,8 +17,8 @@
 
   static device_config_t s_config;
 
-  // Bounded copy (plan says "strlcpy"; this toolchain declares no strlcpy,
-  // snprintf is the equivalent - see ledger ruling).
+  // Bounded copy (this toolchain declares no strlcpy; snprintf is the
+  // equivalent).
   static void copyBounded(char *dst, size_t dstsz, const char *src) {
     if (!src) { dst[0] = '\0'; return; }
     snprintf(dst, dstsz, "%s", src);
@@ -28,7 +28,7 @@
     copyBounded(s_config.display_type, sizeof(s_config.display_type), "text");
     copyBounded(s_config.log_system, sizeof(s_config.log_system), "new");
     s_config.led_brightness = 70;
-    s_config.beep_volume = 80;
+    s_config.volume = 80;
     s_config.lcd_backlight = 100;
     s_config.battery_divider_ratio = 2.0f;
     s_config.dronetype_count = 0;
@@ -61,10 +61,10 @@
       Serial.println("config: using defaults");
       return false;
     }
-    // Plan text says "JsonDocument doc;" but ArduinoJson 6's base JsonDocument
-    // has a protected ctor/dtor - DynamicJsonDocument (heap) is the valid form
-    // (see ledger ruling). 8 KiB pool covers 16 full dronetype entries with
-    // headroom; an oversized file fails soft (NoMemory -> defaults + warning).
+    // ArduinoJson 6's base JsonDocument has a protected ctor/dtor -
+    // DynamicJsonDocument (heap) is the valid form. 8 KiB pool covers 16 full
+    // dronetype entries with headroom; an oversized file fails soft
+    // (NoMemory -> defaults + warning).
     DynamicJsonDocument doc(8192);
     DeserializationError err = deserializeJson(doc, f);
     f.close();
@@ -76,7 +76,7 @@
 
     copyOptStr(s_config.display_type, sizeof(s_config.display_type), doc["displaytype"]);
     s_config.led_brightness = optPercent(doc["led_brightness"], s_config.led_brightness);
-    s_config.beep_volume = optPercent(doc["beep_volume"], s_config.beep_volume);
+    s_config.volume = optPercent(doc["volume"], s_config.volume);
     s_config.lcd_backlight = optPercent(doc["lcd_backlight"], s_config.lcd_backlight);
 
     // log_system: "new"/"append" case-insensitive; anything else -> "new".
@@ -116,7 +116,7 @@
 
     Serial.printf("config: display=%s led=%u%% lcd=%u%% vol=%u log=%s types=%u\n",
                   s_config.display_type, s_config.led_brightness,
-                  s_config.lcd_backlight, s_config.beep_volume,
+                  s_config.lcd_backlight, s_config.volume,
                   s_config.log_system, s_config.dronetype_count);
     return true;
   }
@@ -157,7 +157,7 @@
       snprintf(s_stub.display_type, sizeof(s_stub.display_type), "%s", "text");
       snprintf(s_stub.log_system, sizeof(s_stub.log_system), "%s", "new");
       s_stub.led_brightness = 70;
-      s_stub.beep_volume = 80;
+      s_stub.volume = 80;
       s_stub.lcd_backlight = 100;
       s_stub.battery_divider_ratio = 2.0f;
       s_stub.dronetype_count = 0;

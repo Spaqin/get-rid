@@ -51,7 +51,7 @@ const uint8_t LED_COLOR_BOOT[3]      = {255, 255, 255}; // white
 
   void ledSetBrightness(uint8_t percent) {
     // No show() here: brightness applies to the next show. 180 (~70%) is the
-    // ledInit default; config overrides it at boot (F1).
+    // ledInit default; config overrides it at boot.
     FastLED.setBrightness((uint8_t)map(constrain((int)percent, 0, 100), 0, 100, 0, 255));
   }
 

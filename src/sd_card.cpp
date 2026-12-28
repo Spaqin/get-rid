@@ -14,7 +14,7 @@
     // 3-arg setPins overload = 1-bit mode (CLK/CMD/D0 only).
     SD_MMC.setPins(SD_CLK_PIN, SD_CMD_PIN, SD_D0_PIN);
     // mountpoint /sd, mode1bit = true, format_if_mount_failed = false (never
-    // auto-format — standing ruling).
+    // auto-format).
     if (SD_MMC.begin("/sd", true, false)) {
       s_mounted = true;
       Serial.println("SD mounted (/sd)");
@@ -26,7 +26,7 @@
 
   bool sdMounted(void) { return s_mounted; }
 
-  // --- F2: detection-JSON logging (additive to UART; spec §6) ---
+  // --- Detection-JSON logging (additive to UART) ---
   static File s_log_file;
   static bool s_log_enabled = false;
 
@@ -59,7 +59,7 @@
     }
     root.close();
 
-    // Target per config log_system (ruling 9.5): "new" -> Log-(max+1);
+    // Target per config log_system: "new" -> Log-(max+1);
     // "append" -> latest existing Log-N, or Log-1 when none exists.
     const char *ls = configGet()->log_system;
     int target = (strcmp(ls, "append") == 0) ? ((maxN >= 1) ? maxN : 1)
@@ -73,7 +73,7 @@
       s_log_enabled = false;
       return false;
     }
-    // Boot marker line (plan Task 1); failure here disables logging too.
+    // Boot marker line; failure here disables logging too.
     static const char marker[] = "{\"status\":\"boot\",\"board\":\"E32N28P\"}";
     if (s_log_file.print(marker) != sizeof(marker) - 1 ||
         s_log_file.print('\n') != 1) {

@@ -5,7 +5,7 @@
 // (buzzerTask); this layer only shows colors. The semantic palette below is
 // the single seam for event->color: a future per-UAV policy (identity/type
 // matching, optionally SD-configured) replaces it without touching call
-// sites. See docs/superpowers/specs/2026-12-13-rgb-led-e32n28p-design.md.
+// sites.
 void ledInit();
 void ledSetBrightness(uint8_t percent); // 0-100; applies to next show (no show here)
 void ledSetRgb(uint8_t r, uint8_t g, uint8_t b);

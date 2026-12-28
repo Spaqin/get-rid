@@ -35,8 +35,13 @@
 #include "led.h"
 #include "sd_card.h"
 #include "config.h"
-#include "id_data.h"  // F3: shared decoded-drone record (moved out of this file)
-#include "display.h"  // F3: LCD text renderer (stubs on boards without BOARD_HAS_LCD)
+#include "id_data.h"  // shared decoded-drone record (moved out of this file)
+#include "display.h"  // LCD text renderer (stubs on boards without BOARD_HAS_LCD)
+#include "audio.h"    // I2S beep backend (BUZZER_DRIVER dispatch)
+#if defined(BOARD_HAS_I2S_AUDIO)
+  #include <SD_MMC.h>  // /audio/boot.wav pre-check (E32N28P only; the
+                       // XIAO envs lib_ignore SD_MMC, so LDF cannot drag it in)
+#endif
 
 // ============================================================================
 // Dual-Band Channel Configuration
@@ -93,7 +98,7 @@ volatile bool device_in_range = false;
 volatile bool trigger_detection_beep = false;
 volatile bool trigger_heartbeat_beep = false;
 
-// F3: latest decoded drone record, written by the detection callbacks under
+// Latest decoded drone record, written by the detection callbacks under
 // buzzerMux and snapshotted by buzzerTask for the LCD detection screen.
 static id_data g_last_detected;
 static portMUX_TYPE buzzerMux = portMUX_INITIALIZER_UNLOCKED;
@@ -179,7 +184,7 @@ public:
       
       // Trigger buzzer alert (thread-safe, non-blocking)
       portENTER_CRITICAL_ISR(&buzzerMux);
-      g_last_detected = *UAV;  // F3: LCD payload for buzzerTask (same lock)
+      g_last_detected = *UAV;  // LCD payload for buzzerTask (same lock)
       if (!device_in_range) {
         trigger_detection_beep = true;
         device_in_range = true;
@@ -210,13 +215,33 @@ void buzzerTask(void *parameter) {
     portEXIT_CRITICAL(&buzzerMux);
     
     if (do_detection) {
-      Serial.println("DRONE DETECTED! Playing alert sequence: 3 quick beeps + LED flashes");
-      for (int i = 0; i < 3; i++) {
-        tone(BUZZER_PIN, DETECT_FREQ, DETECT_BEEP_DURATION);
-        ledShow(LED_COLOR_DETECT);
-        vTaskDelay(pdMS_TO_TICKS(150));
-        ledOff();
-        vTaskDelay(pdMS_TO_TICKS(50));
+      // Per-drone WAV - on I2S boards with a card, match the detection
+      // by MAC OUI (config entry audio_path) and play the file; any failure
+      // falls through to the 3-beep sequence below. SD reads stay in this
+      // task context, never in the BLE/WiFi callbacks.
+      bool wav_played = false;
+#if defined(BOARD_HAS_I2S_AUDIO)
+      if (sdMounted()) {
+        id_data snap;
+        portENTER_CRITICAL(&buzzerMux);
+        snap = g_last_detected;
+        portEXIT_CRITICAL(&buzzerMux);
+        const dronetype_t *dt = configFindDronetype(snap.mac);
+        if (dt && dt->audio_path[0] != '\0') {
+          Serial.println("DRONE DETECTED! Playing WAV alert");
+          wav_played = audioPlayWav(dt->audio_path);
+        }
+      }
+#endif
+      if (!wav_played) {
+        Serial.println("DRONE DETECTED! Playing alert sequence: 3 quick beeps + LED flashes");
+        for (int i = 0; i < 3; i++) {
+          audioBeep(DETECT_FREQ, DETECT_BEEP_DURATION);
+          ledShow(LED_COLOR_DETECT);
+          vTaskDelay(pdMS_TO_TICKS(150));
+          ledOff();
+          vTaskDelay(pdMS_TO_TICKS(50));
+        }
       }
       Serial.println("Detection complete - drone identified!");
 #if defined(BOARD_HAS_LCD)
@@ -238,12 +263,12 @@ void buzzerTask(void *parameter) {
     
     if (do_heartbeat) {
       Serial.println("Heartbeat: Drone still in range");
-      tone(BUZZER_PIN, HEARTBEAT_FREQ, HEARTBEAT_DURATION);
+      audioBeep(HEARTBEAT_FREQ, HEARTBEAT_DURATION);
       ledShow(LED_COLOR_HEARTBEAT);
       vTaskDelay(pdMS_TO_TICKS(100));
       ledOff();
       vTaskDelay(pdMS_TO_TICKS(50));
-      tone(BUZZER_PIN, HEARTBEAT_FREQ, HEARTBEAT_DURATION);
+      audioBeep(HEARTBEAT_FREQ, HEARTBEAT_DURATION);
       ledShow(LED_COLOR_HEARTBEAT);
       vTaskDelay(pdMS_TO_TICKS(100));
       ledOff();
@@ -282,7 +307,7 @@ void send_json_fast(const id_data *UAV) {
     UAV->base_lat_d, UAV->base_long_d, UAV->uav_id);
   Serial.println(json_msg);
 #if defined(BOARD_HAS_SD)
-  sdLogLine(json_msg);  // F2: additive SD copy; UART stream untouched
+  sdLogLine(json_msg);  // additive SD copy; UART stream untouched
 #endif
 }
 
@@ -419,7 +444,7 @@ void callback(void *buffer, wifi_promiscuous_pkt_type_t type) {
       
       // Trigger buzzer alert (thread-safe, non-blocking)
       portENTER_CRITICAL_ISR(&buzzerMux);
-      g_last_detected = *storedUAV;  // F3: LCD payload for buzzerTask (same lock)
+      g_last_detected = *storedUAV;  // LCD payload for buzzerTask (same lock)
       if (!device_in_range) {
         trigger_detection_beep = true;
         device_in_range = true;
@@ -485,7 +510,7 @@ void callback(void *buffer, wifi_promiscuous_pkt_type_t type) {
           
           // Trigger buzzer alert (thread-safe, non-blocking)
           portENTER_CRITICAL_ISR(&buzzerMux);
-          g_last_detected = *storedUAV;  // F3: LCD payload for buzzerTask (same lock)
+          g_last_detected = *storedUAV;  // LCD payload for buzzerTask (same lock)
           if (!device_in_range) {
             trigger_detection_beep = true;
             device_in_range = true;
@@ -587,19 +612,39 @@ void setup() {
   // sd_card/config stub TUs stay unreferenced there and are garbage-collected.
   sdInit();
   configLoad();
-  sdLogInit();  // F2: pick/open Log-N per log_system, write boot marker
+  sdLogInit();  // pick/open Log-N per log_system, write boot marker
   ledSetBrightness(configGet()->led_brightness);
+  // Audio backend init (E32N28P: PA enable + I2S TX). After configLoad()
+  // so volume is available; no-op on boards whose audioBeep is tone().
+  audioInit();
 #endif
 
 #if defined(BOARD_HAS_LCD)
-  // F3: LCD bring-up (backlight, SPI, panel init + SWRESET, splash). After
-  // configLoad so F4 can branch on display_type later. Capability-gated: the
+  // LCD bring-up (backlight, SPI, panel init + SWRESET, splash). After
+  // configLoad so the renderer can branch on display_type later. Capability-gated: the
   // stub TU stays unreferenced on boards without a panel (GC'd, footprint identical).
   displayInit();
 #endif
   
-  // Boot beep and LED flash to confirm device is ready
-  tone(BUZZER_PIN, 800, 200);
+  // Boot sound and LED flash to confirm device is ready. On I2S boards
+  // with a card, /audio/boot.wav plays as a boot chime when present - the
+  // no-drone verification path for the WAV pipeline - else the boot beep.
+  bool boot_sounded = false;
+#if defined(BOARD_HAS_I2S_AUDIO)
+  if (sdMounted()) {
+    // Pre-check openability so a missing boot.wav stays console-quiet
+    // (audioPlayWav notes every failure); a corrupt file still notes once
+    // via the parser.
+    File boot_f = SD_MMC.open("/audio/boot.wav");
+    if (boot_f) {
+      boot_f.close();
+      boot_sounded = audioPlayWav("/audio/boot.wav");
+    }
+  }
+#endif
+  if (!boot_sounded) {
+    audioBeep(800, 200);
+  }
   ledShow(LED_COLOR_BOOT);
   delay(250);
   ledOff();
