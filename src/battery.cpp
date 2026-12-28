@@ -9,7 +9,7 @@
 //
 // IO9 is ADC1_CH8: ADC1 is not shared with WiFi, so readings are valid while
 // scanning. analogReadMilliVolts() applies the eFuse calibration curve. No
-// per-read allocation, no new task: the 30 s poll in loop() is the only
+// per-read allocation, no new task: the 60 s poll in loop() is the only
 // consumer.
 
 #include "battery.h"

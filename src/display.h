@@ -33,7 +33,7 @@ bool displayInit(void);
 void displayShowState(display_state_t state, const id_data *uav);
 
 // Battery widget refresh (F7, E32N28P only): redraws ONLY the top-right
-// battery bar - no full-screen redraw, no flicker. Called every 30 s from
+// battery bar - no full-screen redraw, no flicker. Called every 60 s from
 // loop(); also drawn as part of displayShowState(). No-op when the panel
 // init failed or the board has no battery ADC. Call sites in main.cpp are
 // capability-gated; the XIAO stub is never referenced (footprint identical).

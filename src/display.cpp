@@ -437,7 +437,7 @@ static uint8_t  s_batColorAnchorPct = 255;  // percent when the color was last s
 static uint16_t s_batColor = ILI9341_GREEN;
 
 // Self-contained redraw: clears the widget zone first (background is black
-// on every screen), then border + proportional fill + percent text. The 30 s
+// on every screen), then border + proportional fill + percent text. The 60 s
 // light refresh calls this without redrawing the screen.
 static void drawBatteryWidget(void) {
   uint8_t pct = batteryPercent();
@@ -566,14 +566,14 @@ void displayShowState(display_state_t state, const id_data* uav) {
 #if defined(BOARD_HAS_BATTERY_ADC)
   // Battery widget on top of every freshly drawn screen (all states, both
   // modes). The same-state early return above skips identical redraws; the
-  // 30 s displayShowBattery() poll in loop() keeps the bar current between
+  // 60 s displayShowBattery() poll in loop() keeps the bar current between
   // state changes.
   drawBatteryWidget();
 #endif
 }
 
 // Battery widget refresh entry point (F7): widget-only redraw, no full
-// screen - safe on a 30 s cadence from loop() without flicker. No-op when
+// screen - safe on a 60 s cadence from loop() without flicker. No-op when
 // the panel init failed.
 void displayShowBattery(void) {
   if (!s_displayOk) return;

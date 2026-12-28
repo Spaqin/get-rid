@@ -92,7 +92,7 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 - **Voltage sensing:** the battery voltage is read from the IO9 ADC pin (11 dB attenuation, 8-sample average) through the board's voltage divider
 - **Calibration without rebuilding:** `battery_divider_ratio` in `config.json` (float, 1.0–5.0, default 2.0) scales the reading — verify against a multimeter at the pack and adjust the key; no reflash needed
 - **Charge mapping:** linear 3.30 V → 0 %, 4.20 V → 100 %, clamped
-- **LCD bar:** top-right corner of the display — green above 60 %, yellow 30–60 %, red below 30 %, with ±2 % hysteresis so ADC noise cannot flicker the color; redrawn every 30 s and with every screen change
+- **LCD bar:** top-right corner of the display — green above 60 %, yellow 30–60 %, red below 30 %, with ±2 % hysteresis so ADC noise cannot flicker the color; redrawn every 60 s and with every screen change
 - **No USB detection:** the board has no USB-detect/charge-status pin, so the bar reflects the battery ADC only — there is no "on USB" indication
 - **XIAO boards:** no battery sense; unchanged
 

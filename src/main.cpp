@@ -635,7 +635,7 @@ void setup() {
   // identical).
   batteryInit();
 #if defined(BOARD_HAS_LCD)
-  displayShowBattery();  // widget on the boot screen right away (not after the first 30 s tick)
+  displayShowBattery();  // widget on the boot screen right away (not after the first 60 s tick)
 #endif
 #endif
   
@@ -704,13 +704,13 @@ void loop() {
   unsigned long current_millis = millis();
   
 #if defined(BOARD_HAS_LCD) && defined(BOARD_HAS_BATTERY_ADC)
-  // Battery widget refresh every 30 s: light redraw (widget only, no
-  // full-screen flicker). loop() context only - same task as the display
-  // layer's other callers (both pinned to core 1 on this board); no new
-  // task, no lock, no allocation per read (battery.cpp averages 8 ADC
-  // samples on the stack).
+  // Battery widget refresh every 60 s (user-set cadence - once a minute is
+  // plenty): light redraw (widget only, no full-screen flicker). loop()
+  // context only - same task as the display layer's other callers (both
+  // pinned to core 1 on this board); no new task, no lock, no allocation
+  // per read (battery.cpp averages 8 ADC samples on the stack).
   static unsigned long last_battery_refresh = 0;
-  if (current_millis - last_battery_refresh >= 30000UL) {
+  if (current_millis - last_battery_refresh >= 60000UL) {
     last_battery_refresh = current_millis;
     displayShowBattery();
   }
