@@ -32,10 +32,20 @@ static bool s_batteryOk = false;
 
 bool batteryInit(void) {
   // 11 dB attenuation -> ~0-3.1 V input range at the pin; the divider keeps
-  // Vadc <= ~2.1 V for a 4.2 V pack at the default 2:1 ratio. The HAL call
-  // has no failure return (void), so init cannot fail at runtime; the false
-  // path exists for the stub contract on boards without the ADC.
-  analogSetPinAttenuation(BAT_ADC_PIN, ADC_11db);
+  // Vadc <= ~2.1 V for a 4.2 V pack at the default 2:1 ratio. Set it
+  // globally, BEFORE the first read: the per-pin analogSetPinAttenuation()
+  // is a no-op on a pin that has never been read - the core's
+  // __analogChannelConfig() only reconfigures pins already on the ADC bus
+  // and drops the setting otherwise (logging "Pin is not configured as
+  // analog channel"). The global setter is the path that actually reaches
+  // the channel config, and the calibration handle is created from the same
+  // global on first read, so channel and calibration stay consistent. The
+  // core default is already ADC_11db, so this is behavior-neutral today,
+  // but 11 dB is a requirement here and must not depend on an undocumented
+  // default. The HAL call has no failure return (void), so init cannot fail
+  // at runtime; the false path exists for the stub contract on boards
+  // without the ADC.
+  analogSetAttenuation(ADC_11db);
   s_batteryOk = true;
   return true;
 }
