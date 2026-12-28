@@ -35,11 +35,11 @@
 #include "led.h"
 #include "sd_card.h"
 #include "config.h"
-#include "id_data.h"  // F3: shared decoded-drone record (moved out of this file)
-#include "display.h"  // F3: LCD text renderer (stubs on boards without BOARD_HAS_LCD)
-#include "audio.h"    // F5: I2S beep backend (BUZZER_DRIVER dispatch)
+#include "id_data.h"  // shared decoded-drone record (moved out of this file)
+#include "display.h"  // LCD text renderer (stubs on boards without BOARD_HAS_LCD)
+#include "audio.h"    // I2S beep backend (BUZZER_DRIVER dispatch)
 #if defined(BOARD_HAS_I2S_AUDIO)
-  #include <SD_MMC.h>  // F6: /audio/boot.wav pre-check (E32N28P only; the
+  #include <SD_MMC.h>  // /audio/boot.wav pre-check (E32N28P only; the
                        // XIAO envs lib_ignore SD_MMC, so LDF cannot drag it in)
 #endif
 
@@ -98,7 +98,7 @@ volatile bool device_in_range = false;
 volatile bool trigger_detection_beep = false;
 volatile bool trigger_heartbeat_beep = false;
 
-// F3: latest decoded drone record, written by the detection callbacks under
+// Latest decoded drone record, written by the detection callbacks under
 // buzzerMux and snapshotted by buzzerTask for the LCD detection screen.
 static id_data g_last_detected;
 static portMUX_TYPE buzzerMux = portMUX_INITIALIZER_UNLOCKED;
@@ -184,7 +184,7 @@ public:
       
       // Trigger buzzer alert (thread-safe, non-blocking)
       portENTER_CRITICAL_ISR(&buzzerMux);
-      g_last_detected = *UAV;  // F3: LCD payload for buzzerTask (same lock)
+      g_last_detected = *UAV;  // LCD payload for buzzerTask (same lock)
       if (!device_in_range) {
         trigger_detection_beep = true;
         device_in_range = true;
@@ -215,7 +215,7 @@ void buzzerTask(void *parameter) {
     portEXIT_CRITICAL(&buzzerMux);
     
     if (do_detection) {
-      // F6: per-drone WAV - on I2S boards with a card, match the detection
+      // Per-drone WAV - on I2S boards with a card, match the detection
       // by MAC OUI (config entry audio_path) and play the file; any failure
       // falls through to the 3-beep sequence below. SD reads stay in this
       // task context, never in the BLE/WiFi callbacks.
@@ -307,7 +307,7 @@ void send_json_fast(const id_data *UAV) {
     UAV->base_lat_d, UAV->base_long_d, UAV->uav_id);
   Serial.println(json_msg);
 #if defined(BOARD_HAS_SD)
-  sdLogLine(json_msg);  // F2: additive SD copy; UART stream untouched
+  sdLogLine(json_msg);  // additive SD copy; UART stream untouched
 #endif
 }
 
@@ -444,7 +444,7 @@ void callback(void *buffer, wifi_promiscuous_pkt_type_t type) {
       
       // Trigger buzzer alert (thread-safe, non-blocking)
       portENTER_CRITICAL_ISR(&buzzerMux);
-      g_last_detected = *storedUAV;  // F3: LCD payload for buzzerTask (same lock)
+      g_last_detected = *storedUAV;  // LCD payload for buzzerTask (same lock)
       if (!device_in_range) {
         trigger_detection_beep = true;
         device_in_range = true;
@@ -510,7 +510,7 @@ void callback(void *buffer, wifi_promiscuous_pkt_type_t type) {
           
           // Trigger buzzer alert (thread-safe, non-blocking)
           portENTER_CRITICAL_ISR(&buzzerMux);
-          g_last_detected = *storedUAV;  // F3: LCD payload for buzzerTask (same lock)
+          g_last_detected = *storedUAV;  // LCD payload for buzzerTask (same lock)
           if (!device_in_range) {
             trigger_detection_beep = true;
             device_in_range = true;
@@ -612,21 +612,21 @@ void setup() {
   // sd_card/config stub TUs stay unreferenced there and are garbage-collected.
   sdInit();
   configLoad();
-  sdLogInit();  // F2: pick/open Log-N per log_system, write boot marker
+  sdLogInit();  // pick/open Log-N per log_system, write boot marker
   ledSetBrightness(configGet()->led_brightness);
-  // F5: audio backend init (E32N28P: PA enable + I2S TX). After configLoad()
+  // Audio backend init (E32N28P: PA enable + I2S TX). After configLoad()
   // so volume is available; no-op on boards whose audioBeep is tone().
   audioInit();
 #endif
 
 #if defined(BOARD_HAS_LCD)
-  // F3: LCD bring-up (backlight, SPI, panel init + SWRESET, splash). After
-  // configLoad so F4 can branch on display_type later. Capability-gated: the
+  // LCD bring-up (backlight, SPI, panel init + SWRESET, splash). After
+  // configLoad so the renderer can branch on display_type later. Capability-gated: the
   // stub TU stays unreferenced on boards without a panel (GC'd, footprint identical).
   displayInit();
 #endif
   
-  // Boot sound and LED flash to confirm device is ready. F6: on I2S boards
+  // Boot sound and LED flash to confirm device is ready. On I2S boards
   // with a card, /audio/boot.wav plays as a boot chime when present - the
   // no-drone verification path for the WAV pipeline - else the boot beep.
   bool boot_sounded = false;

@@ -26,7 +26,7 @@
 
   bool sdMounted(void) { return s_mounted; }
 
-  // --- F2: detection-JSON logging (additive to UART) ---
+  // --- Detection-JSON logging (additive to UART) ---
   static File s_log_file;
   static bool s_log_enabled = false;
 

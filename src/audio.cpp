@@ -2,7 +2,7 @@
 #include "board.h"
 
 #if BUZZER_DRIVER == BUZZER_DRIVER_TONE
-// ---- XIAO: exactly the pre-F5 behavior -------------------------------------
+// ---- XIAO: exactly the pre-I2S behavior ------------------------------------
 // No <ESP_I2S.h> anywhere in this branch, so the I2S library never enters
 // the XIAO link (LDF scans includes textually - see platformio.ini if the
 // build gate shows ESP_I2S leaking in).
@@ -22,13 +22,13 @@ void audioOff(void) {
 // ---- E32N28P: I2S amp + speaker --------------------------------------------
 #include <Arduino.h>
 #include <ESP_I2S.h>
-#include <SD_MMC.h>  // F6: WAV file access (SD card)
+#include <SD_MMC.h>  // WAV file access (SD card)
 #include "es8311.h"  // ES8311 codec control (E32N28P only; gated below)
 #include "config.h"  // configGet()->volume (master volume -> codec DAC)
 
 // Bundled ESP_I2S (core 3.3.13) has no global I2S object and no I2S_MODE_TX:
 // TX-only is I2S_MODE_STD with din = -1 (see the framework Simple_tone
-// example). The rate lives here (not a compile-time constant) so F6 WAV
+// example). The rate lives here (not a compile-time constant) so WAV
 // playback can update it to the file's sample rate.
 static I2SClass s_i2s;
 static uint32_t s_i2s_rate = 44100;
@@ -134,7 +134,7 @@ void audioOff(void) {
   digitalWrite(I2S_PA_PIN, HIGH);
 }
 
-// ---- F6: WAV playback (PCM 16-bit mono, per-file sample rate) --------------
+// ---- WAV playback (PCM 16-bit mono, per-file sample rate) ------------------
 // Minimal RIFF/WAVE parser: walks chunks sequentially (fmt must precede data
 // per the RIFF spec) and accepts only PCM format 1 / 1 channel / 16-bit. The
 // file's sample rate is applied with ESP_I2S configureTX() - the same

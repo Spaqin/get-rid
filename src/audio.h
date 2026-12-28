@@ -3,11 +3,11 @@
 #include <stdbool.h>
 
 // Audio layer: primitives, not patterns. Callers own timing -
-// buzzerTask keeps its vTaskDelay rhythm exactly as pre-F5.
+// buzzerTask keeps its vTaskDelay rhythm exactly as before.
 // XIAO boards (BUZZER_DRIVER_TONE): plain tone(BUZZER_PIN, ...) - unchanged.
 // E32N28P (BUZZER_DRIVER_I2S): I2S amp + speaker square wave at full scale;
-// output level is the ES8311 DAC volume (config "volume"). F6 adds WAV
-// playback on top of this layer.
+// output level is the ES8311 DAC volume (config "volume"). WAV playback
+// builds on top of this layer.
 
 // Bring up the audio path (I2S: PA enable + TX 44.1 kHz 16-bit mono).
 // Returns false on failure, or when volume is 0 (audio path disabled) -

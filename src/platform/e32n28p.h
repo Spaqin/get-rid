@@ -6,7 +6,7 @@
 #define BOARD_NAME           "E32N28P (ESP32-S3)"
 
 // Buzzer: IO3 (legacy tone() pin; no passive buzzer is wired to it on this
-// board, so tone() stays silent by design). F5 delivers beeps via the I2S
+// board, so tone() stays silent by design). Beeps are delivered via the I2S
 // amp + speaker defined below instead.
 #define BUZZER_PIN           3
 #define BUZZER_DRIVER        BUZZER_DRIVER_I2S
@@ -27,7 +27,7 @@
 #define I2C_SCL_PIN   15
 
 // Onboard microSD card (SDIO/SDMMC, 1-bit wiring). D1..D3 = IO41/48/47:
-// 4-bit mode is a fallback only; F1 mounts 1-bit.
+// 4-bit mode is a fallback only; this board mounts 1-bit.
 #define BOARD_HAS_SD    1
 #define SD_CLK_PIN      38
 #define SD_CMD_PIN      40

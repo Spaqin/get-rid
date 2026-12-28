@@ -1,7 +1,7 @@
 #pragma once
 
-// Shared decoded-drone record (F3). Moved verbatim out of main.cpp so the
-// display layer (and later F4 GUI / F7 battery bar) can see the full
+// Shared decoded-drone record. Moved verbatim out of main.cpp so the
+// display layer (and the GUI / battery bar) can see the full
 // definition without pulling in main.cpp. ODID_ID_SIZE comes from the
 // vendored opendroneid.h (include-guarded).
 

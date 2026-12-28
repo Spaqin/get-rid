@@ -1,4 +1,4 @@
-// LCD display layer: F3 text renderer + F4 GUI renderer (displaytype
+// LCD display layer: text renderer + GUI renderer (displaytype
 // "gui": SD BMP logo left, data fields right; generic quadcopter icon
 // fallback - no external asset required).
 //
@@ -31,7 +31,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ILI9341.h>
 #include "config.h"  // configGet(): lcd_backlight (0-100) + display_type + dronetype[]
-#include <SD_MMC.h>  // F4: BMP logo files live on the SD card (same API as config.cpp)
+#include <SD_MMC.h>  // BMP logo files live on the SD card (same API as config.cpp)
 
 // Backlight PWM: 5 kHz (above audible), 8-bit (0-255 duty steps). LEDC
 // routes through the GPIO matrix to IO45; the buzzer's tone() holds a
@@ -166,7 +166,7 @@ static void drawHeartbeat(void) {
   tft.print("LINK OK");
 }
 
-// --- F4 GUI -----------------------------------------------------------------
+// --- GUI renderer -----------------------------------------------------------
 
 // Layout (320x240 landscape, rotation 1): left = logo area (110x110,
 // vertically centred), right = fixed setCursor text lines. At text size 2
@@ -453,7 +453,7 @@ bool displayInit(void) {
   tft.invertDisplay(true);
   tft.setRotation(1);  // 320x240 landscape; rotation 1 vs 3: hardware check
   // Boot screen follows displaytype: GUI mode shows
-  // the GUI idle screen instead of the F3 text splash - a text splash at boot
+  // the GUI idle screen instead of the text splash - a text splash at boot
   // in GUI mode reads as "the GUI did not start". Text mode and XIAO boards
   // are unaffected (this block is BOARD_HAS_LCD-only; text path unchanged).
   if (strcmp(configGet()->display_type, "gui") == 0) {
@@ -484,8 +484,8 @@ void displayShowState(display_state_t state, const id_data* uav) {
   }
   s_currentState = state;
 
-  // F4: renderer selection per config. Exact "gui" -> GUI renderer; any
-  // other value ("text", unknown, absent) -> F3 text renderer.
+  // Renderer selection per config. Exact "gui" -> GUI renderer; any
+  // other value ("text", unknown, absent) -> text renderer.
   // configGet() is a static pointer read - safe per call.
   const bool gui =
       (strcmp(configGet()->display_type, "gui") == 0);

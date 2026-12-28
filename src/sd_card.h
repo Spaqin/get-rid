@@ -10,6 +10,6 @@
 bool sdInit(void);     // mount SDMMC 1-bit at /sd; false on no card/error
 bool sdMounted(void);  // true after a successful sdInit
 
-// F2: detection-JSON logging to Log-N files (no extension) at card root.
+// Detection-JSON logging to Log-N files (no extension) at card root.
 bool sdLogInit(void);              // pick target Log-N (new/append per config log_system), open append, write boot marker; false if unavailable
 bool sdLogLine(const char *json);  // append one line + "\n", flush; false if logging disabled/failed
