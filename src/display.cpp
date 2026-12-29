@@ -68,14 +68,9 @@ static void formatMac(char* buf, size_t len, const uint8_t mac[6]) {
            (unsigned)mac[3], (unsigned)mac[4], (unsigned)mac[5]);
 }
 
-// F8 SD-missing boot warning: one line on the scanning screens of both
-// renderers when the card did not mount at boot - logging is disabled for
-// the session. The condition is the boot-mount result (sdMounted() after
-// sdInit()); no presence detection, no polling, no remount retry. Red on
-// black at text size 2 ("SD CARD MISSING" = 15 chars = 180 px: fits the
-// 320 px width and the GUI right panel; the logging-disabled implication
-// is carried by the README + the existing console warning). Inner gate:
-// inert by design on a board with LCD but no SD slot.
+// SD-missing boot warning: one line on the scanning screens of both
+// renderers, logging is disabled for the session.
+// Red "SD CARD MISSING".
 static void drawSdMissingWarning(int16_t x, int16_t y) {
 #if defined(BOARD_HAS_SD)
   if (!sdMounted()) {
