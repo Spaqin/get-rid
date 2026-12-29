@@ -142,6 +142,7 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 - **Boot marker:** each session opens with one `{"status":"boot","board":"E32N28P"}` line
 - **Naming:** the board has no RTC, so filenames carry no dates — numbering only
 - **Degradation:** no card, or a write failure (card pulled / full) → one warning line, SD logging disables itself, UART scanning and output continue unaffected
+- **No card at boot:** the display shows a red `SD CARD MISSING` warning on the scanning screen and logging stays disabled for the session — insert the card and reboot to enable it
 
 ### Thread-Safe Architecture
 - **ISR-Safe Design:** All callbacks use critical sections for atomic flag updates
