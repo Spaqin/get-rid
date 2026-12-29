@@ -248,6 +248,33 @@ This scanner is designed as a USB serial data source for the mesh-mapper.py visu
 
 5. **View real-time drone positions** on the map interface
 
+### Offline Replay (SD Logs)
+
+`Log-*` files copied off the SD card can be replayed through the map with no device connected. Detections are
+queued at load — not emitted live — and applied one at a time, **as if current**: SD logs carry no timestamps,
+so each stepped detection is stamped with the wall-clock time of the step and runs through the exact same
+pipeline as a live arrival (FAA lookup, aliases, geofences, webhooks, CSV/KML logging all behave identically).
+
+```bash
+# One Log file
+python mesh-mapper.py --replay /path/to/Log-1
+
+# A folder of Log-* files — merged in numeric order (Log-2 before Log-10)
+python mesh-mapper.py --replay /path/to/log-folder
+```
+
+- **Load report:** `replayed N detections from <file(s)> (skipped M bad lines)` — boot markers and malformed
+  lines are skipped and counted
+- **Step control:** click **STEP** on the replay badge, or press **s**, to apply the next detection — one per
+  step, at the position recorded in the log
+- **Badge:** `REPLAY i/N — <source>` shows how many queued detections have been applied and which Log file the
+  current one came from, so replay state is never mistaken for live
+- **Cleanup pause:** while the queue is not exhausted, stale-out handling is paused so stepped detections don't
+  fade mid-session; it resumes automatically once the queue runs out
+- **Live mode unchanged:** without `--replay`, mesh-mapper behaves exactly as before — and a live serial
+  connection keeps working alongside a replay session
+- An empty folder, or a file with no valid detection lines, loads cleanly with no session started
+
 ## Offline Maps
 
 The interface is built to work with no internet. Everything the page loads -
