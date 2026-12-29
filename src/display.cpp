@@ -32,6 +32,7 @@
 #include <Adafruit_ILI9341.h>
 #include "config.h"  // configGet(): lcd_backlight (0-100) + display_type + dronetype[]
 #include <SD_MMC.h>  // BMP logo files live on the SD card (same API as config.cpp)
+#include "sd_card.h" // sdMounted(): boot-mount result for the SD-missing warning (F8)
 
 // Backlight PWM: 5 kHz (above audible), 8-bit (0-255 duty steps). LEDC
 // routes through the GPIO matrix to IO45; the buzzer's tone() holds a
@@ -67,6 +68,25 @@ static void formatMac(char* buf, size_t len, const uint8_t mac[6]) {
            (unsigned)mac[3], (unsigned)mac[4], (unsigned)mac[5]);
 }
 
+// F8 SD-missing boot warning: one line on the scanning screens of both
+// renderers when the card did not mount at boot - logging is disabled for
+// the session. The condition is the boot-mount result (sdMounted() after
+// sdInit()); no presence detection, no polling, no remount retry. Red on
+// black at text size 2 ("SD CARD MISSING" = 15 chars = 180 px: fits the
+// 320 px width and the GUI right panel; the logging-disabled implication
+// is carried by the README + the existing console warning). Inner gate:
+// inert by design on a board with LCD but no SD slot.
+static void drawSdMissingWarning(int16_t x, int16_t y) {
+#if defined(BOARD_HAS_SD)
+  if (!sdMounted()) {
+    tft.setTextSize(2);
+    tft.setTextColor(ILI9341_RED, ILI9341_BLACK);
+    tft.setCursor(x, y);
+    tft.print("SD CARD MISSING");
+  }
+#endif
+}
+
 // Boot splash (displayInit): title + board + scanning status.
 static void drawSplash(void) {
   tft.fillScreen(ILI9341_BLACK);
@@ -79,6 +99,7 @@ static void drawSplash(void) {
   tft.print("Board: " BOARD_NAME);
   tft.setCursor(4, 52);
   tft.print("Scanning...");
+  drawSdMissingWarning(4, 76);  // F8: boot without card -> logging disabled
 }
 
 // Scanning screen (DISPLAY_NO_DRONE): title bar + status + last-seen line.
@@ -101,6 +122,7 @@ static void drawScanning(void) {
   } else {
     tft.print("Last: --");
   }
+  drawSdMissingWarning(4, 76);  // F8: card missing -> logging disabled
 }
 
 // Drone data screen (DISPLAY_DRONE): MAC, RSSI, band, drone lat/lon/alt,
@@ -411,6 +433,7 @@ static void drawGuiScanning(void) {
   tft.setTextColor(ILI9341_WHITE, ILI9341_BLACK);
   tft.setCursor(GUI_TEXT_X, 72);
   tft.print("Scanning...");
+  drawSdMissingWarning(GUI_TEXT_X, 96);  // F8: card missing -> logging disabled
   drawGuiLastSeen();
 }
 
