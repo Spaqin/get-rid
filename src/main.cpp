@@ -39,6 +39,7 @@
 #include "display.h"  // LCD text renderer (stubs on boards without BOARD_HAS_LCD)
 #include "audio.h"    // I2S beep backend (BUZZER_DRIVER dispatch)
 #include "battery.h"  // Battery ADC layer (stubs on boards without BOARD_HAS_BATTERY_ADC)
+#include "elrs_detect.h"  // ELRS sync-anchor presence detector (E32N28P + XIAO S3)
 #if defined(BOARD_HAS_I2S_AUDIO)
   #include <SD_MMC.h>  // /audio/boot.wav pre-check (E32N28P only; the
                        // XIAO envs lib_ignore SD_MMC, so LDF cannot drag it in)
@@ -662,6 +663,13 @@ void setup() {
   delay(250);
   ledOff();
   
+#if defined(BOARD_HAS_ELRS_DETECT)
+  // ELRS sync-anchor presence detector. The detector creates its own task
+  // inside elrsDetectInit (no xTaskCreate here). Capability-gated at the
+  // call site so XIAO builds never reference the symbol (footprint identical).
+  elrsDetectInit();
+#endif
+
   initializeWiFi();
   initializeBLE();
   

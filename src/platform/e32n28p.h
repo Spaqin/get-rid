@@ -59,6 +59,12 @@
 #define BOARD_HAS_BATTERY_ADC 1
 #define BAT_ADC_PIN   9
 
+// Raw-PHY ELRS sync-channel presence detector (E32N28P + XIAO ESP32-S3).
+// Capability gate for src/elrs_detect.{h,cpp}: xiao_esp32c5.h deliberately
+// does NOT define it, so the detector TU compiles to nothing on C5
+// (byte-identical footprint there).
+#define BOARD_HAS_ELRS_DETECT 1
+
 #define DUAL_BAND_ENABLED    0  // 2.4 GHz only (WiFi promisc on ch 6)
 #define TASK_PINNING_ENABLED 1  // dual-core LX7
 
