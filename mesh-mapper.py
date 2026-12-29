@@ -15897,6 +15897,101 @@ def startup_auto_connect():
 
     logger.info("=== STARTUP COMPLETE ===")
 
+# ----------------------
+# Offline SD-log replay (F9)
+# ----------------------
+# --replay <file|folder> parses firmware SD logs (Log-N files written by
+# sdLogLine in sd_card.cpp: one send_json_fast JSON object per line, plus a
+# single boot-marker line) and QUEUES the detections instead of emitting them.
+# Stepping (replay_step, Task 9.3) applies one queued detection at a time
+# through update_detection() — the exact same seam the live serial path uses —
+# so FAA lookup/alias/geofence/webhook/CSV behaviour is identical to a live
+# arrival. Detection dicts are NOT stamped with replay metadata: they stay
+# byte-identical to the firmware schema; provenance lives in REPLAY['source'].
+# Without --replay nothing here runs — live mode is untouched.
+REPLAY = {
+    'active': False,   # pause flag: True while the queue is not exhausted
+                       # (cleanup_old_detections + frontend staleness pause)
+    'queue': [],       # [(detection_dict, source_file_basename), ...]
+    'index': 0,        # detections applied so far (== i in "REPLAY i/N")
+    'total': 0,        # N — queued detections at load
+    'skipped': 0,      # boot markers + malformed lines counted at load
+    'source': '',      # source file of the detection at the cursor (badge)
+    'session': False,  # a replay session exists (badge persists until restart)
+}
+
+def _replay_collect_files(path):
+    """Log file(s) to parse, in replay order. A file path yields just that
+    file; a folder yields all Log-<digits> files merged in NUMERIC order
+    (Log-2 before Log-10) — the same strict naming rule as the firmware's
+    sdLogInit. Anything else is ignored. Returns None if path doesn't exist."""
+    if os.path.isfile(path):
+        return [path]
+    if os.path.isdir(path):
+        found = []
+        import re as _replay_re
+        for name in os.listdir(path):
+            m = _replay_re.fullmatch(r'Log-(\d+)', name)
+            if m:
+                found.append((int(m.group(1)), os.path.join(path, name)))
+        found.sort(key=lambda t: t[0])
+        return [p for _, p in found]
+    return None
+
+def load_replay_files(path):
+    """Parse SD log file(s) into the replay queue and report the result.
+    Boot markers and malformed lines are skipped and counted (task 9.2 spec).
+    Returns (queued, skipped). Exits(2) on a nonexistent path — a typo'd
+    --replay must not silently drop the user into live mode."""
+    files = _replay_collect_files(path)
+    if files is None:
+        print(f"replay: path not found: {path}")
+        sys.exit(2)
+
+    queue = []
+    skipped = 0
+    for fp in files:
+        with open(fp, 'r', encoding='utf-8', errors='ignore') as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    skipped += 1
+                    continue
+                try:
+                    det = json.loads(line)
+                except json.JSONDecodeError:
+                    skipped += 1
+                    continue
+                if not isinstance(det, dict) or 'mac' not in det:
+                    # Boot marker {"status":"boot",...} or any other
+                    # status/garbage line — skip, count, report.
+                    skipped += 1
+                    continue
+                queue.append((det, os.path.basename(fp)))
+
+    if os.path.isdir(path):
+        if not files:
+            print(f"replay: no Log-* files in {path}")
+            return 0, 0
+        desc = f"{path} ({', '.join(os.path.basename(f) for f in files)})"
+    else:
+        desc = files[0]
+
+    REPLAY['queue'] = queue
+    REPLAY['index'] = 0
+    REPLAY['total'] = len(queue)
+    REPLAY['skipped'] = skipped
+    REPLAY['source'] = queue[0][1] if queue else ''
+    # 0 detections = no session: nothing to step, nothing to pause, no badge.
+    REPLAY['active'] = len(queue) > 0
+    REPLAY['session'] = len(queue) > 0
+
+    if queue:
+        print(f"replayed {len(queue)} detections from {desc} (skipped {skipped} bad lines)")
+    else:
+        print(f"replay: no detections in {desc} (skipped {skipped} bad lines)")
+    return len(queue), skipped
+
 def parse_arguments():
     """Parse command line arguments"""
     parser = argparse.ArgumentParser(
@@ -15944,6 +16039,14 @@ Examples:
         help='Enable debug logging'
     )
     
+    parser.add_argument(
+        '--replay',
+        metavar='PATH',
+        help='Replay offline SD log(s): a Log-N file, or a folder of Log-* '
+             'files merged in numeric order. Detections are queued at load '
+             'and stepped one at a time in the web UI.'
+    )
+    
     return parser.parse_args()
 
 def main():
@@ -15973,6 +16076,12 @@ def main():
     backend_alerted_no_gps.clear()
     tracked_pairs.clear()
     detection_history.clear()
+
+    # Offline SD-log replay (F9): load + queue detections from SD log
+    # file(s). Stepping happens in the web UI. Without --replay this never
+    # runs — live mode is untouched.
+    if args.replay:
+        load_replay_files(args.replay)
     logger.info("Session state cleared - fresh session initialized")
     
     logger.info(f"Starting Drone Mapper...")
