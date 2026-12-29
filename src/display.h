@@ -31,3 +31,10 @@ bool displayInit(void);
 // keeps its own last-seen copy for those). Direct draws only - no
 // framebuffer (SRAM is tight with WiFi+BLE). Task context only, not ISR-safe.
 void displayShowState(display_state_t state, const id_data *uav);
+
+// Battery widget refresh (F7, E32N28P only): redraws ONLY the top-right
+// battery bar - no full-screen redraw, no flicker. Called every 60 s from
+// loop(); also drawn as part of displayShowState(). No-op when the panel
+// init failed or the board has no battery ADC. Call sites in main.cpp are
+// capability-gated; the XIAO stub is never referenced (footprint identical).
+void displayShowBattery(void);

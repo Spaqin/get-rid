@@ -50,6 +50,15 @@
 #define LCD_MISO_PIN     13
 #define LCD_BL_PIN       45
 
+// Battery monitor: voltage divider on IO9 (ADC1_CH8 - ADC1 is not shared
+// with WiFi, so readings stay valid while scanning). Divider ratio is the
+// config key "battery_divider_ratio" (float, default 2.0, clamped 1.0-5.0)
+// so the reading can be calibrated against a multimeter without rebuilding.
+// No USB-detect/charge-status pin exists on this board - ADC-only readings
+// (ruling 9.1).
+#define BOARD_HAS_BATTERY_ADC 1
+#define BAT_ADC_PIN   9
+
 #define DUAL_BAND_ENABLED    0  // 2.4 GHz only (WiFi promisc on ch 6)
 #define TASK_PINNING_ENABLED 1  // dual-core LX7
 

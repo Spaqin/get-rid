@@ -414,6 +414,62 @@ static void drawGuiScanning(void) {
   drawGuiLastSeen();
 }
 
+// --- Battery widget (F7) -----------------------------------------------------
+//
+// Top-right corner - free in both renderers (text title is top-left; the GUI
+// header ends well before x=226 and the right panel starts at y=28). 60x10
+// bar + 1 px border + "NNN%" at text size 1 to the left. Colors: green > 60 %,
+// yellow 30-60 %, red < 30 %; no USB/blue branch (ruling 9.1 - the board has
+// no USB-detect pin). Color steps carry +/-2 % hysteresis against the percent
+// at the last switch, so ADC noise around a threshold cannot flicker the bar.
+#if defined(BOARD_HAS_BATTERY_ADC)
+
+#include "battery.h"  // batteryPercent()
+
+#define BAT_BAR_W   60
+#define BAT_BAR_H   10
+#define BAT_BAR_X   (320 - BAT_BAR_W - 4)  // = 256: 4 px right margin
+#define BAT_BAR_Y   4
+#define BAT_TXT_X   (BAT_BAR_X - 4 - 24)   // = 228: 4 chars at size 1 (6 px each)
+#define BAT_TXT_Y   (BAT_BAR_Y + 1)        // vertically centred on the bar
+
+static uint8_t  s_batColorAnchorPct = 255;  // percent when the color was last set
+static uint16_t s_batColor = ILI9341_GREEN;
+
+// Self-contained redraw: clears the widget zone first (background is black
+// on every screen), then border + proportional fill + percent text. The 60 s
+// light refresh calls this without redrawing the screen.
+static void drawBatteryWidget(void) {
+  uint8_t pct = batteryPercent();
+
+  uint16_t target = (pct > 60)  ? ILI9341_GREEN
+                  : (pct >= 30) ? ILI9341_YELLOW
+                                : ILI9341_RED;
+  if (s_batColorAnchorPct == 255 ||
+      (int)pct - (int)s_batColorAnchorPct >= 2 ||
+      (int)s_batColorAnchorPct - (int)pct >= 2) {
+    s_batColor = target;
+    s_batColorAnchorPct = pct;
+  }
+
+  tft.fillRect(BAT_TXT_X - 2, BAT_BAR_Y - 1,
+               (BAT_BAR_X + BAT_BAR_W + 2) - (BAT_TXT_X - 2),
+               BAT_BAR_H + 2, ILI9341_BLACK);
+  tft.drawRect(BAT_BAR_X, BAT_BAR_Y, BAT_BAR_W, BAT_BAR_H, ILI9341_WHITE);
+  int fillW = (int)((uint32_t)(BAT_BAR_W - 2) * pct / 100u);  // inside the border
+  if (fillW > 0) {
+    tft.fillRect(BAT_BAR_X + 1, BAT_BAR_Y + 1, fillW, BAT_BAR_H - 2, s_batColor);
+  }
+  char line[8];
+  snprintf(line, sizeof(line), "%3d%%", pct);
+  tft.setTextSize(1);
+  tft.setTextColor(s_batColor, ILI9341_BLACK);
+  tft.setCursor(BAT_TXT_X, BAT_TXT_Y);
+  tft.print(line);
+}
+
+#endif  // BOARD_HAS_BATTERY_ADC
+
 // --- public API --------------------------------------------------------------
 
 bool displayInit(void) {
@@ -506,6 +562,24 @@ void displayShowState(display_state_t state, const id_data* uav) {
       if (gui) drawGuiHeartbeat(); else drawHeartbeat();
       break;
   }
+
+#if defined(BOARD_HAS_BATTERY_ADC)
+  // Battery widget on top of every freshly drawn screen (all states, both
+  // modes). The same-state early return above skips identical redraws; the
+  // 60 s displayShowBattery() poll in loop() keeps the bar current between
+  // state changes.
+  drawBatteryWidget();
+#endif
+}
+
+// Battery widget refresh entry point (F7): widget-only redraw, no full
+// screen - safe on a 60 s cadence from loop() without flicker. No-op when
+// the panel init failed.
+void displayShowBattery(void) {
+  if (!s_displayOk) return;
+#if defined(BOARD_HAS_BATTERY_ADC)
+  drawBatteryWidget();
+#endif
 }
 
 #else  // !BOARD_HAS_LCD - XIAO envs: no panel. Call sites are capability-
@@ -518,5 +592,7 @@ void displayShowState(display_state_t state, const id_data* uav) {
   (void)state;
   (void)uav;
 }
+
+void displayShowBattery(void) {}
 
 #endif  // BOARD_HAS_LCD
