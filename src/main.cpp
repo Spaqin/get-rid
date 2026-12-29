@@ -636,7 +636,6 @@ void setup() {
   batteryInit();
 #if defined(BOARD_HAS_LCD)
   displayShowBattery();  // widget on the boot screen right away (not after the first 60 s tick)
-  batteryDebugDump();    // debug aid: one [BAT] line right after boot
 #endif
 #endif
   
@@ -714,7 +713,6 @@ void loop() {
   if (current_millis - last_battery_refresh >= 60000UL) {
     last_battery_refresh = current_millis;
     displayShowBattery();
-    batteryDebugDump();  // debug aid: raw ADC, pin/pack mV, ratio, %
   }
 #endif
   

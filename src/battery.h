@@ -13,9 +13,3 @@
 bool     batteryInit(void);     // ADC pin + 11 dB attenuation; false on failure
 uint16_t batteryReadMv(void);   // averaged battery voltage in mV (8-sample avg x divider ratio)
 uint8_t  batteryPercent(void);  // 0-100, linear 3300 mV -> 0 %, 4200 mV -> 100 %, clamped
-
-// One-line serial debug dump: raw ADC counts, calibrated pin mV, pack mV,
-// configured divider ratio and percent - all from one consistent sample set.
-// Called from the 60 s battery refresh in loop() (and once at boot) as a
-// debugging/calibration aid; safe no-op stub on boards without the ADC.
-void     batteryDebugDump(void);

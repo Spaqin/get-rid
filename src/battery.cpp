@@ -63,39 +63,12 @@ uint16_t batteryReadMv(void) {
   return (uint16_t)(mv * ratio + 0.5f);
 }
 
-// Percent map shared by batteryPercent() and batteryDebugDump() so the dump
-// line stays self-consistent (percent derived from the dumped pack mV).
-static uint8_t batPercentFromMv(uint32_t mv) {
+uint8_t batteryPercent(void) {
+  uint32_t mv = batteryReadMv();
   if (mv <= BAT_MV_EMPTY) return 0;
   if (mv >= BAT_MV_FULL) return 100;
-  return (uint8_t)(((mv - BAT_MV_EMPTY) * 100u) /
+  return (uint8_t)(((uint32_t)(mv - BAT_MV_EMPTY) * 100u) /
                    (BAT_MV_FULL - BAT_MV_EMPTY));
-}
-
-uint8_t batteryPercent(void) {
-  return batPercentFromMv(batteryReadMv());
-}
-
-void batteryDebugDump(void) {
-  if (!s_batteryOk) {
-    Serial.println("[BAT] ADC not initialised");
-    return;
-  }
-  // One dump = one consistent sample set: raw counts (analogRead, no
-  // calibration) and calibrated pin mV (analogReadMilliVolts) averaged over
-  // the same 8 samples; pack mV and percent derive from that same average.
-  uint32_t raw_sum = 0, mv_sum = 0;
-  for (int i = 0; i < BAT_ADC_SAMPLES; i++) {
-    raw_sum += (uint32_t)analogRead(BAT_ADC_PIN);
-    mv_sum += analogReadMilliVolts(BAT_ADC_PIN);
-  }
-  uint32_t raw_avg = raw_sum / BAT_ADC_SAMPLES;
-  uint32_t mv_avg = mv_sum / BAT_ADC_SAMPLES;
-  float ratio = configGet()->battery_divider_ratio;
-  uint32_t pack_mv = (uint32_t)(mv_avg * ratio + 0.5f);
-  Serial.printf("[BAT] raw=%u pin_mV=%u pack_mV=%u ratio=%.2f pct=%u%%\n",
-                (unsigned)raw_avg, (unsigned)mv_avg, (unsigned)pack_mv,
-                ratio, (unsigned)batPercentFromMv(pack_mv));
 }
 
 #else  // !BOARD_HAS_BATTERY_ADC - XIAO envs: no battery sense. Call sites
@@ -107,7 +80,5 @@ bool batteryInit(void) { return false; }
 uint16_t batteryReadMv(void) { return 0; }
 
 uint8_t batteryPercent(void) { return 0; }
-
-void batteryDebugDump(void) {}
 
 #endif  // BOARD_HAS_BATTERY_ADC
