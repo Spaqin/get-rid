@@ -329,6 +329,15 @@ void channelHopTask(void *parameter) {
   }
   
   for (;;) {
+#if defined(BOARD_HAS_ELRS_DETECT)
+    // ELRS burst scheduler: do not reprogram the radio mid-burst. The burst
+    // restores ch 6 on every exit path; hopping resumes on this task's next
+    // turn after the flag clears.
+    if (elrsBurstActive) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
+#endif
     uint8_t next_channel;
     WiFiBand next_band;
     
@@ -374,6 +383,15 @@ void channelHopTask(void *parameter) {
 
 void bleScanTask(void *parameter) {
   for (;;) {
+#if defined(BOARD_HAS_ELRS_DETECT)
+    // ELRS burst scheduler: skip NEW scans while a raw-PHY burst owns the
+    // radio (an in-progress scan cannot be interrupted safely via the BLE
+    // API; the flag only gates new scan starts).
+    if (elrsBurstActive) {
+      delay(50);
+      continue;
+    }
+#endif
     BLEScanResults* foundDevices = pBLEScan->start(1, false);
     pBLEScan->clearResults();
     delay(100);

@@ -40,3 +40,20 @@ bool elrsDetectPresent(void);
 #define ELRS_ANALYSIS_RATE_HZ 2000000.0f // decimated complex rate for analysis
                                          // (>= signal BW + 2xCFO; the raw dump
                                          // rate is decimated down to this).
+
+// Task 4 burst-scheduler constants (owner ruling: ~5 s between bursts).
+#define ELRS_CHECK_INTERVAL_MS   5000   // ~5 s between bursts (owner ruling)
+#define ELRS_BURST_MAX_MS        200    // hard ceiling per burst
+#define ELRS_ATTEMPTS_PER_BURST  3      // recapture attempts (sync can be missed)
+#define ELRS_WINDOW_MS           40     // per-attempt capture window (NOMINAL:
+                                        // unreachable at 16 MS/s with the 64 KiB
+                                        // aperture (~1 ms/dump); attempts stitch
+                                        // up to 3 sub-captures (~3 ms). Extending
+                                        // needs a slower dump clock or a larger
+                                        // aperture - hardware-checklist item.)
+
+// Set by the burst scheduler for the duration of a burst; main.cpp gates the
+// BLE scan and the WiFi channel hop on it so the radio is not reprogrammed
+// mid-burst. Volatile: cross-task coordination, no locking needed (single
+// writer, readers only skip work).
+extern volatile bool elrsBurstActive;

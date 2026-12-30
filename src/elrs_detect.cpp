@@ -168,36 +168,46 @@ static unsigned elrsSymbolSamples(unsigned sf) {
 }
 
 // Decimate the raw 32-bit IQ window (I in the low half, per Task 2's packing
-// convention) to ELRS_ANALYSIS_RATE_HZ by taking one sample per stride group,
-// then RMS-normalize the whole output so the run-gate threshold is scale-free.
-// Returns the number of complex samples written (0 = nothing usable).
-#define ELRS_DECIM_MAX 2048u // 16380 raw words / stride 8, margin
-static unsigned elrsDecimateNormalize(const uint32_t *iq, unsigned words,
-                                      float *outRe, float *outIm) {
+// convention) to ELRS_ANALYSIS_RATE_HZ by taking one sample per stride group.
+// Appends at `offset` so multiple sub-captures can stitch into one analysis
+// buffer (the 64 KiB aperture holds ~1 ms at 16 MS/s; an attempt stitches up
+// to ELRS_SUBCAPS_PER_ATTEMPT dumps). Returns samples written (0 = unusable).
+#define ELRS_DECIM_MAX 6144u // 3 sub-captures x (16380 raw words / stride 8)
+static unsigned elrsDecimateAppend(const uint32_t *iq, unsigned words,
+                                   unsigned offset, float *outRe, float *outIm,
+                                   unsigned maxOut) {
   const unsigned stride =
       (unsigned)(ELRS_RAW_DUMP_RATE_HZ / ELRS_ANALYSIS_RATE_HZ + 0.5f);
   if (stride == 0u || words < stride) return 0u;
   unsigned m = 0u;
-  double acc = 0.0;
-  for (unsigned w = stride / 2u; w + stride / 2u < words && m < ELRS_DECIM_MAX;
+  for (unsigned w = stride / 2u; w + stride / 2u < words && offset + m < maxOut;
        w += stride, m++) {
     const uint32_t word = iq[w];
-    const float re = (float)(int32_t)(int16_t)(word & 0xffffu);
-    const float im = (float)(int32_t)(int16_t)(word >> 16);
-    outRe[m] = re;
-    outIm[m] = im;
-    acc += (double)re * re + (double)im * im;
-  }
-  if (m == 0u) return 0u;
-  const float rms = sqrtf((float)(acc / (2.0 * (double)m)));
-  if (rms <= 1e-6f) return 0u; // dead window
-  const float inv = 1.0f / rms;
-  for (unsigned i = 0; i < m; i++) {
-    outRe[i] *= inv;
-    outIm[i] *= inv;
+    outRe[offset + m] = (float)(int32_t)(int16_t)(word & 0xffffu);
+    outIm[offset + m] = (float)(int32_t)(int16_t)(word >> 16);
   }
   return m;
 }
+
+// In-place RMS normalization so the run-gate threshold is scale-free.
+static void elrsNormalizeReIm(float *re, float *im, unsigned n) {
+  if (n == 0u) return;
+  double acc = 0.0;
+  for (unsigned i = 0u; i < n; i++) {
+    acc += (double)re[i] * re[i] + (double)im[i] * im[i];
+  }
+  const float rms = sqrtf((float)(acc / (2.0 * (double)n)));
+  if (rms <= 1e-6f) return; // dead window - leave as-is; correlation will fail
+  const float inv = 1.0f / rms;
+  for (unsigned i = 0u; i < n; i++) {
+    re[i] *= inv;
+    im[i] *= inv;
+  }
+}
+
+// Task 4 burst scratch (file scope: the burst path and the Task 3 entry share
+// one allocation; internal SRAM only, no PSRAM).
+static float g_decRe[ELRS_DECIM_MAX], g_decIm[ELRS_DECIM_MAX];
 
 // One up-chirp symbol reference: phase(n+1)-phase(n) = PI*k*(2n+1)/N - PI*k
 // with k = BW/analysis-rate, so the instantaneous frequency sweeps
@@ -214,13 +224,13 @@ static void elrsChirpRef(unsigned sf, float *re, float *im) {
   }
 }
 
-// Correlate one captured raw window. True when any SF in the covered range
-// shows a preamble run of >= ELRS_CORR_MIN_RUN symbols above threshold AND the
-// PHASES-swept TAPS-symbol template sum confirms (CFO within CFO_LIMIT_HZ).
-static bool elrsCorrelateWindow(const uint32_t *iq, unsigned words) {
-  static float decRe[ELRS_DECIM_MAX], decIm[ELRS_DECIM_MAX];
+// Correlate a prepared (decimated + RMS-normalized) analysis buffer. True when
+// any SF in the covered range shows a preamble run of >= ELRS_CORR_MIN_RUN
+// symbols above threshold AND the PHASES-swept TAPS-symbol template sum
+// confirms (CFO within CFO_LIMIT_HZ).
+static bool elrsCorrelateBuffer(const float *decRe, const float *decIm,
+                                unsigned m) {
   static float refRe[ELRS_REF_MAX], refIm[ELRS_REF_MAX];
-  const unsigned m = elrsDecimateNormalize(iq, words, decRe, decIm);
   if (m == 0u) return false;
   for (unsigned sf = ELRS_LORA_MIN_SF; sf <= ELRS_LORA_MAX_SF; sf++) {
     const unsigned n = elrsSymbolSamples(sf);
@@ -271,22 +281,84 @@ static bool elrsCorrelateWindow(const uint32_t *iq, unsigned words) {
   return false;
 }
 
-// Task 4 calls this per burst attempt: tune to the ELRS 4.x sync anchor, bring
-// up RX, capture one raw IQ window, run the Task 3 correlator over it, and
-// hand the radio back to the RemoteID sniffer's home channel. True = LoRa
-// preamble run detected. (Unused until Task 4 wires the scheduler.)
-static bool __attribute__((unused)) elrsBurstAttempt(void) {
-  const unsigned channel_4x =
-      (unsigned)(ELRS_ANCHOR_MHZ_4X - 2400.4f + 0.5f); // 40
-  elrsTuneToChannel(channel_4x);
+// Task 3 entry: decimate + normalize one raw window, then correlate.
+static bool elrsCorrelateWindow(const uint32_t *iq, unsigned words) {
+  const unsigned m =
+      elrsDecimateAppend(iq, words, 0u, g_decRe, g_decIm, ELRS_DECIM_MAX);
+  if (m == 0u) return false;
+  elrsNormalizeReIm(g_decRe, g_decIm, m);
+  return elrsCorrelateBuffer(g_decRe, g_decIm, m);
+}
+
+// ---------------------------------------------------------------------------
+// Task 4: time-sliced burst scheduler.
+//
+// One 2.4 GHz radio is shared by WiFi promisc (ch 6), the BLE scan, and the
+// raw-PHY dump; Espressif's COEX arbiter has no raw-PHY API, so bursts are
+// app-time-sliced: raise elrsBurstActive (main.cpp gates the BLE scan and the
+// channel hop on it), settle, then per attempt stitch sub-captures into the
+// analysis buffer and correlate. The whole burst is deadline-bounded
+// (ELRS_BURST_MAX_MS); the radio is handed back to the sniffer's home channel
+// on every exit path. 4.x anchor primary, 3.x secondary, alternated across
+// bursts. INT WDT: each dump masks interrupts ~1 ms (proven tolerant by the
+// Task 2 boot self-test); the bounded burst keeps the idle task running.
+// ---------------------------------------------------------------------------
+
+#define ELRS_SUBCAPS_PER_ATTEMPT 3u // ~3 ms stitched per attempt (ELRS_WINDOW_MS note)
+
+volatile bool elrsBurstActive = false; // single writer (this task); readers skip
+
+// One capture attempt at the given anchor: tune, bring up RX, stitch up to
+// ELRS_SUBCAPS_PER_ATTEMPT dumps into the analysis buffer, correlate. True =
+// LoRa preamble run detected. Does NOT restore the channel (caller does).
+static bool elrsTryAnchor(float anchorMhz, unsigned long deadlineUs) {
+  const unsigned channel = (unsigned)(anchorMhz - 2400.4f + 0.5f);
+  elrsTuneToChannel(channel);
   elrsRxBringUp();
-  const unsigned words = elrsCaptureWindow(6u); // 16 MS/s hardware path
-  bool found = false;
-  if (words > 0u) {
-    found = elrsCorrelateWindow((const uint32_t *)ELRS_DUMP_APERTURE, words);
+  unsigned filled = 0u;
+  for (unsigned cap = 0u; cap < ELRS_SUBCAPS_PER_ATTEMPT; cap++) {
+    const unsigned words = elrsCaptureWindow(6u); // 16 MS/s hardware path
+    if (words == 0u) break;
+    filled += elrsDecimateAppend((const uint32_t *)ELRS_DUMP_APERTURE, words,
+                                 filled, g_decRe, g_decIm, ELRS_DECIM_MAX);
+    if (filled >= ELRS_DECIM_MAX) break;
+    if (micros() > deadlineUs) break;
+  }
+  if (filled == 0u) return false;
+  elrsNormalizeReIm(g_decRe, g_decIm, filled);
+  return elrsCorrelateBuffer(g_decRe, g_decIm, filled);
+}
+
+// One bounded burst: up to ELRS_ATTEMPTS_PER_BURST attempts at the burst's
+// anchor, deadline-checked between attempts; always restores ch 6.
+static void elrsRunBurst(void) {
+  const unsigned long deadlineUs =
+      micros() + (unsigned long)ELRS_BURST_MAX_MS * 1000ul;
+  static bool use4x = true; // 4.x primary, 3.x secondary; alternate per burst
+  const float anchor = use4x ? ELRS_ANCHOR_MHZ_4X : ELRS_ANCHOR_MHZ_3X;
+  use4x = !use4x;
+  for (unsigned attempt = 0u; attempt < ELRS_ATTEMPTS_PER_BURST; attempt++) {
+    if (micros() > deadlineUs) break;
+    if (elrsTryAnchor(anchor, deadlineUs)) {
+      esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE); // hand radio back
+      return;
+    }
   }
   esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE);
-  return found;
+}
+
+// Dedicated low-priority burst task (created by elrsDetectInit). Priority 0 =
+// below every RemoteID task; the sniffer tasks mostly delay, so the burst gets
+// CPU in practice (bench-verify; raise priority if bursts starve). Stack 6144:
+// correlator scratch is file-scope static, so the stack stays shallow.
+static void elrsDetectTask(void *parameter) {
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(ELRS_CHECK_INTERVAL_MS));
+    elrsBurstActive = true;               // pause BLE scan + channel hop
+    vTaskDelay(pdMS_TO_TICKS(20));        // settle: let owners observe the flag
+    elrsRunBurst();                       // bounded; restores ch 6 internally
+    elrsBurstActive = false;              // RemoteID resumes next loop turn
+  }
 }
 
 bool elrsDetectInit(void) {
@@ -294,8 +366,8 @@ bool elrsDetectInit(void) {
   // scan/hop tasks are created (main.cpp calls elrsDetectInit() above the
   // task-creation block), so it cannot race the channel hopper. Tune to the
   // ELRS 4.x sync anchor, capture one IQ window, report energy, and hand the
-  // radio back to the RemoteID sniffer. Task 4 replaces this with the periodic
-  // burst scheduler (both anchors, bounded attempts, BLE/WiFi pause + resume).
+  // radio back to the RemoteID sniffer. Task 4 adds the periodic burst
+  // scheduler below (both anchors, bounded attempts, BLE/WiFi pause + resume).
   //
   // Note: low energy at this anchor is NOT by itself a radio failure - it can
   // mean no ELRS link is present, or the link is on the other version's anchor
@@ -316,6 +388,8 @@ bool elrsDetectInit(void) {
   // in main.cpp). esp_wifi_set_channel reprograms the PHY and resyncs the driver
   // state after the direct LO tuning above.
   esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE);
+  // Task 4: dedicated bounded burst task (see elrsDetectTask above).
+  xTaskCreatePinnedToCore(elrsDetectTask, "elrsDetect", 6144, NULL, 0, NULL, 0);
   return true;
 }
 
