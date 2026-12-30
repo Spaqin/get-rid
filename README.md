@@ -143,6 +143,16 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 - **Naming:** the board has no RTC, so filenames carry no dates — numbering only
 - **Degradation:** no card, or a write failure (card pulled / full) → one warning line, SD logging disables itself, UART scanning and output continue unaffected
 
+### ELRS Presence Detection
+- **What it detects:** the presence of a non-RemoteID ELRS LoRa link on the 2.4 GHz sync anchor — boolean only, no decode, no content, no UID
+- **Boards:** E32N28P and XIAO ESP32-S3 (same ESP32-S3 radio); XIAO ESP32-C5 not supported (different radio)
+- **Coexistence:** ~5 s bounded bursts (≤ ~200 ms, ≤ 3 attempts) on a low-priority task; the BLE scan and WiFi channel hop pause during a burst and resume after; RemoteID scanning stays live between bursts
+- **Config:** `"elrs_scan_enable": false` in `/config.json` disables it (default **on**); only meaningful on the E32N28P — the XIAO S3 has no SD card, so ELRS is always on there
+- **Output:** a distinct JSON-free `ELRS: link present` / `ELRS: link absent` serial line plus a single amber beep/LED alert; `mesh-mapper.py` intentionally does not match or log the `ELRS:` line (ELRS is not a RemoteID detection and never enters the detection CSV/KML)
+- **Known gap:** FLRC / GFSK 4.x fast rates are not detected (LoRa-chirp correlator only) — accepted design limit
+- **Channel plan:** assumes the default ELRS anchors (4.x 2440.4 MHz / 3.x 2441.4 MHz); custom hop configs may shift them
+- **Memory:** no PSRAM required — capture aperture and correlator scratch live in internal SRAM
+
 ### Thread-Safe Architecture
 - **ISR-Safe Design:** All callbacks use critical sections for atomic flag updates
 - **Race-Free Operation:** Mutex protection for all shared variables
