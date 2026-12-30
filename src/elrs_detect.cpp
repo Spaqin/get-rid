@@ -12,6 +12,7 @@
 #include "heap_memory_layout.h" // SOC_RESERVE_MEMORY_REGION (public Apache-2.0 IDF API)
 #include "audio.h"              // audioBeep (Task 5 alert; silent stub off I2S boards)
 #include "led.h"                // ledSetRgb / ledShow (Task 5 alert)
+#include "config.h"             // elrs_scan_enable toggle (Task 6)
 
 // ---------------------------------------------------------------------------
 // ESP32-S3 Wi-Fi MAC raw ADC/IQ dump engine - clean-room re-implementation.
@@ -393,6 +394,14 @@ static void elrsDetectTask(void *parameter) {
 }
 
 bool elrsDetectInit(void) {
+  // Task 6: config toggle (default ON; E32N28P can opt out via /config.json).
+  // XIAO S3 has no SD -> configLoad leaves the field at its default true.
+  // configLoad() runs before this in setup() (main.cpp), so the defaults are
+  // always established first.
+  if (!configGet()->elrs_scan_enable) {
+    Serial.println("ELRS: disabled by config (elrs_scan_enable=false)");
+    return false;
+  }
   // Task 2 radio-path self-test. Runs once at boot, before the RemoteID
   // scan/hop tasks are created (main.cpp calls elrsDetectInit() above the
   // task-creation block), so it cannot race the channel hopper. Tune to the

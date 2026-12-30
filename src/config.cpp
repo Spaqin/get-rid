@@ -32,6 +32,10 @@
     s_config.lcd_backlight = 100;
     s_config.battery_divider_ratio = 2.0f;
     s_config.dronetype_count = 0;
+#if defined(BOARD_HAS_ELRS_DETECT)
+    s_config.elrs_scan_enable = true; // default ON (owner ruling 2026-12-29);
+                                      // covers the no-SD and missing-key paths
+#endif
   }
 
   // Optional string key -> bounded copy; missing/non-string leaves dst as-is.
@@ -97,6 +101,13 @@
       s_config.battery_divider_ratio = r;
     }
 
+#if defined(BOARD_HAS_ELRS_DETECT)
+    // Optional bool key; absent/malformed -> default (true).
+    if (doc["elrs_scan_enable"].is<bool>()) {
+      s_config.elrs_scan_enable = doc["elrs_scan_enable"].as<bool>();
+    }
+#endif
+
     if (doc["dronetype"].is<JsonArray>()) {
       JsonArray arr = doc["dronetype"].as<JsonArray>();
       for (JsonVariant e : arr) {
@@ -161,6 +172,11 @@
       s_stub.lcd_backlight = 100;
       s_stub.battery_divider_ratio = 2.0f;
       s_stub.dronetype_count = 0;
+#if defined(BOARD_HAS_ELRS_DETECT)
+      s_stub.elrs_scan_enable = true; // default ON on no-SD boards (XIAO S3):
+                                      // no config file exists, so the field is
+                                      // always the default (owner ruling).
+#endif
       s_stubReady = true;
     }
     return &s_stub;
