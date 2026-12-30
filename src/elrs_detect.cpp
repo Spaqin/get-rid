@@ -142,6 +142,153 @@ static float elrsWindowEnergy(unsigned words) {
   return (float)(acc / (double)words);
 }
 
+// ---------------------------------------------------------------------------
+// Task 3: LoRa preamble correlator (clean-room).
+//
+// Format facts (published Semtech LoRa; the ELRS LoRa subset is SF5..SF8 at
+// BW = ELRS_LORA_BW_HZ): every symbol is one full up-chirp sweeping the
+// bandwidth over the symbol period Ts = 2^SF / BW; the preamble is a run of
+// up-chirp symbols. This correlator decimates the raw dump window to
+// ELRS_ANALYSIS_RATE_HZ complex samples, RMS-normalizes it, and for each SF
+// slides a quadratic-phase up-chirp reference across the window. Per-symbol
+// correlation magnitudes feed a consecutive-run gate (ELRS_CORR_MIN_RUN);
+// a PHASES-step rotation sweep over a TAPS-symbol template covers CFO within
+// ELRS_CFO_LIMIT_HZ. Boolean presence only - no decode, no CRC, no UID.
+// ---------------------------------------------------------------------------
+
+#define ELRS_RAW_DUMP_RATE_HZ 16000000.0f // Task 2 rate_divider=6 dump path (bench-confirm)
+#define ELRS_PI_F 3.14159265358979f
+
+// Samples per LoRa symbol at the analysis rate (Ts = 2^SF / BW).
+static unsigned elrsSymbolSamples(unsigned sf) {
+  const float ts = (float)(1u << sf) / ELRS_LORA_BW_HZ;
+  unsigned n = (unsigned)(ts * ELRS_ANALYSIS_RATE_HZ + 0.5f);
+  if (n < 4u) n = 4u;
+  return n;
+}
+
+// Decimate the raw 32-bit IQ window (I in the low half, per Task 2's packing
+// convention) to ELRS_ANALYSIS_RATE_HZ by taking one sample per stride group,
+// then RMS-normalize the whole output so the run-gate threshold is scale-free.
+// Returns the number of complex samples written (0 = nothing usable).
+#define ELRS_DECIM_MAX 2048u // 16380 raw words / stride 8, margin
+static unsigned elrsDecimateNormalize(const uint32_t *iq, unsigned words,
+                                      float *outRe, float *outIm) {
+  const unsigned stride =
+      (unsigned)(ELRS_RAW_DUMP_RATE_HZ / ELRS_ANALYSIS_RATE_HZ + 0.5f);
+  if (stride == 0u || words < stride) return 0u;
+  unsigned m = 0u;
+  double acc = 0.0;
+  for (unsigned w = stride / 2u; w + stride / 2u < words && m < ELRS_DECIM_MAX;
+       w += stride, m++) {
+    const uint32_t word = iq[w];
+    const float re = (float)(int32_t)(int16_t)(word & 0xffffu);
+    const float im = (float)(int32_t)(int16_t)(word >> 16);
+    outRe[m] = re;
+    outIm[m] = im;
+    acc += (double)re * re + (double)im * im;
+  }
+  if (m == 0u) return 0u;
+  const float rms = sqrtf((float)(acc / (2.0 * (double)m)));
+  if (rms <= 1e-6f) return 0u; // dead window
+  const float inv = 1.0f / rms;
+  for (unsigned i = 0; i < m; i++) {
+    outRe[i] *= inv;
+    outIm[i] *= inv;
+  }
+  return m;
+}
+
+// One up-chirp symbol reference: phase(n+1)-phase(n) = PI*k*(2n+1)/N - PI*k
+// with k = BW/analysis-rate, so the instantaneous frequency sweeps
+// -BW/2 .. +BW/2 across the symbol (centered on DC = the tuned anchor).
+#define ELRS_REF_MAX 640u // SF8 at the analysis rate (~630), margin
+static void elrsChirpRef(unsigned sf, float *re, float *im) {
+  const unsigned n = elrsSymbolSamples(sf);
+  const float k = ELRS_LORA_BW_HZ / ELRS_ANALYSIS_RATE_HZ;
+  float phase = 0.0f;
+  for (unsigned i = 0; i < n; i++) {
+    re[i] = cosf(phase);
+    im[i] = sinf(phase);
+    phase += ELRS_PI_F * k * (2.0f * (float)i + 1.0f) / (float)n - ELRS_PI_F * k;
+  }
+}
+
+// Correlate one captured raw window. True when any SF in the covered range
+// shows a preamble run of >= ELRS_CORR_MIN_RUN symbols above threshold AND the
+// PHASES-swept TAPS-symbol template sum confirms (CFO within CFO_LIMIT_HZ).
+static bool elrsCorrelateWindow(const uint32_t *iq, unsigned words) {
+  static float decRe[ELRS_DECIM_MAX], decIm[ELRS_DECIM_MAX];
+  static float refRe[ELRS_REF_MAX], refIm[ELRS_REF_MAX];
+  const unsigned m = elrsDecimateNormalize(iq, words, decRe, decIm);
+  if (m == 0u) return false;
+  for (unsigned sf = ELRS_LORA_MIN_SF; sf <= ELRS_LORA_MAX_SF; sf++) {
+    const unsigned n = elrsSymbolSamples(sf);
+    if (n > ELRS_REF_MAX) continue;
+    const size_t need = (size_t)n * (ELRS_CORR_TAPS + 1u);
+    if ((size_t)m < need) continue; // window too short for this SF
+    elrsChirpRef(sf, refRe, refIm);
+    const float thr = ELRS_CORR_THRESHOLD_FRAC * (float)n;
+    const unsigned step = n / 8u ? n / 8u : 1u; // sub-symbol position slack
+    // CFO phase advance per template symbol across the sweep.
+    const float tsSym = (float)(1u << sf) / ELRS_LORA_BW_HZ;
+    const float theta =
+        2.0f * ELRS_PI_F * ELRS_CFO_LIMIT_HZ * tsSym / (float)ELRS_CORR_PHASES;
+    for (unsigned s = 0; s + need <= (size_t)m; s += step) {
+      // Pass 1: per-symbol magnitudes + best consecutive run.
+      float symRe[ELRS_CORR_TAPS], symIm[ELRS_CORR_TAPS];
+      unsigned run = 0u, bestRun = 0u;
+      for (unsigned k = 0u; k < ELRS_CORR_TAPS; k++) {
+        const unsigned base = s + k * n;
+        float sr = 0.0f, si = 0.0f;
+        for (unsigned i = 0u; i < n; i++) {
+          const float xr = decRe[base + i], xi = decIm[base + i];
+          sr += xr * refRe[i] + xi * refIm[i]; // x * conj(ref)
+          si += xi * refRe[i] - xr * refIm[i];
+        }
+        symRe[k] = sr;
+        symIm[k] = si;
+        const float mag = sqrtf(sr * sr + si * si);
+        if (mag >= thr) { run++; if (run > bestRun) bestRun = run; }
+        else run = 0u;
+      }
+      if (bestRun < ELRS_CORR_MIN_RUN) continue;
+      // Pass 2: CFO-rotated template-sum confirmation over the phase sweep.
+      const float confThr = 0.5f * ELRS_CORR_THRESHOLD_FRAC *
+                            (float)(ELRS_CORR_MIN_RUN * n);
+      for (unsigned p = 0u; p < ELRS_CORR_PHASES; p++) {
+        const float ph = theta * (float)p;
+        float tr = 0.0f, ti = 0.0f;
+        for (unsigned k = 0u; k < ELRS_CORR_TAPS; k++) {
+          const float c = cosf(ph * (float)k), sn = sinf(ph * (float)k);
+          tr += symRe[k] * c + symIm[k] * sn;
+          ti += symIm[k] * c - symRe[k] * sn;
+        }
+        if (sqrtf(tr * tr + ti * ti) >= confThr) return true;
+      }
+    }
+  }
+  return false;
+}
+
+// Task 4 calls this per burst attempt: tune to the ELRS 4.x sync anchor, bring
+// up RX, capture one raw IQ window, run the Task 3 correlator over it, and
+// hand the radio back to the RemoteID sniffer's home channel. True = LoRa
+// preamble run detected. (Unused until Task 4 wires the scheduler.)
+static bool __attribute__((unused)) elrsBurstAttempt(void) {
+  const unsigned channel_4x =
+      (unsigned)(ELRS_ANCHOR_MHZ_4X - 2400.4f + 0.5f); // 40
+  elrsTuneToChannel(channel_4x);
+  elrsRxBringUp();
+  const unsigned words = elrsCaptureWindow(6u); // 16 MS/s hardware path
+  bool found = false;
+  if (words > 0u) {
+    found = elrsCorrelateWindow((const uint32_t *)ELRS_DUMP_APERTURE, words);
+  }
+  esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE);
+  return found;
+}
+
 bool elrsDetectInit(void) {
   // Task 2 radio-path self-test. Runs once at boot, before the RemoteID
   // scan/hop tasks are created (main.cpp calls elrsDetectInit() above the
