@@ -57,3 +57,12 @@ bool elrsDetectPresent(void);
 // mid-burst. Volatile: cross-task coordination, no locking needed (single
 // writer, readers only skip work).
 extern volatile bool elrsBurstActive;
+
+// Task 5: presence latch + alert constants. One correlation hit latches
+// "present" (a miss is a full miss; retries are per-burst); the latch
+// refreshes on every hit and expires this long after the last one, so
+// alerts do not spam per burst. Alert is a single high beep + amber LED,
+// distinct from the RemoteID 1000 Hz DETECT_FREQ sequence + red LED.
+#define ELRS_PRESENT_LATCH_MS 8000 // "present" stays latched this long
+#define ELRS_ALERT_FREQ_HZ    1600 // single beep (RemoteID detect = 1000 Hz)
+#define ELRS_ALERT_MS         150

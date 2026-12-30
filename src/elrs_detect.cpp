@@ -10,6 +10,8 @@
 
 #include "esp_wifi.h"           // esp_wifi_set_channel / WIFI_SECOND_CHAN_NONE (radio restore)
 #include "heap_memory_layout.h" // SOC_RESERVE_MEMORY_REGION (public Apache-2.0 IDF API)
+#include "audio.h"              // audioBeep (Task 5 alert; silent stub off I2S boards)
+#include "led.h"                // ledSetRgb / ledShow (Task 5 alert)
 
 // ---------------------------------------------------------------------------
 // ESP32-S3 Wi-Fi MAC raw ADC/IQ dump engine - clean-room re-implementation.
@@ -331,7 +333,8 @@ static bool elrsTryAnchor(float anchorMhz, unsigned long deadlineUs) {
 
 // One bounded burst: up to ELRS_ATTEMPTS_PER_BURST attempts at the burst's
 // anchor, deadline-checked between attempts; always restores ch 6.
-static void elrsRunBurst(void) {
+// Returns true when any attempt correlated a LoRa preamble run.
+static bool elrsRunBurst(void) {
   const unsigned long deadlineUs =
       micros() + (unsigned long)ELRS_BURST_MAX_MS * 1000ul;
   static bool use4x = true; // 4.x primary, 3.x secondary; alternate per burst
@@ -341,10 +344,37 @@ static void elrsRunBurst(void) {
     if (micros() > deadlineUs) break;
     if (elrsTryAnchor(anchor, deadlineUs)) {
       esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE); // hand radio back
-      return;
+      return true;
     }
   }
   esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE);
+  return false;
+}
+
+// Task 5: presence latch + transition output. One hit latches "present"; the
+// latch refreshes on every hit and expires ELRS_PRESENT_LATCH_MS after the
+// last. Output is JSON-free with a distinct "ELRS:" prefix - never
+// send_json_fast / sdLogLine / mesh-mapper (owner ruling: ELRS is not a
+// RemoteID detection and must not enter the detection CSV/KML pipeline).
+static volatile uint32_t g_lastHitMs = 0u;
+static bool g_wasPresent = false;
+
+static void elrsReportPresence(const bool hit) {
+  const uint32_t now = millis();
+  if (hit) g_lastHitMs = now;
+  const bool present = g_lastHitMs != 0u &&
+                       (uint32_t)(now - g_lastHitMs) < ELRS_PRESENT_LATCH_MS;
+  if (present && !g_wasPresent) {
+    g_wasPresent = true;
+    Serial.println("ELRS: link present");
+    audioBeep(ELRS_ALERT_FREQ_HZ, ELRS_ALERT_MS); // single high beep
+    static const uint8_t kAmber[3] = {255, 160, 0}; // distinct from red detect
+    ledSetRgb(kAmber[0], kAmber[1], kAmber[2]);
+    ledShow(kAmber);
+  } else if (!present && g_wasPresent) {
+    g_wasPresent = false;
+    Serial.println("ELRS: link absent");
+  }
 }
 
 // Dedicated low-priority burst task (created by elrsDetectInit). Priority 0 =
@@ -356,8 +386,9 @@ static void elrsDetectTask(void *parameter) {
     vTaskDelay(pdMS_TO_TICKS(ELRS_CHECK_INTERVAL_MS));
     elrsBurstActive = true;               // pause BLE scan + channel hop
     vTaskDelay(pdMS_TO_TICKS(20));        // settle: let owners observe the flag
-    elrsRunBurst();                       // bounded; restores ch 6 internally
+    const bool hit = elrsRunBurst();      // bounded; restores ch 6 internally
     elrsBurstActive = false;              // RemoteID resumes next loop turn
+    elrsReportPresence(hit);              // Task 5: latch + distinct output
   }
 }
 
@@ -394,7 +425,11 @@ bool elrsDetectInit(void) {
 }
 
 bool elrsDetectPresent(void) {
-  return false; // Task 5 wires this to the burst correlator.
+  // Task 5: live latch. True while within ELRS_PRESENT_LATCH_MS of the last
+  // correlation hit (volatile word read; ESP32 32-bit loads are atomic).
+  const uint32_t now = millis();
+  return g_lastHitMs != 0u &&
+         (uint32_t)(now - g_lastHitMs) < ELRS_PRESENT_LATCH_MS;
 }
 
 #endif // BOARD_HAS_ELRS_DETECT
