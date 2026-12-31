@@ -35,6 +35,7 @@
 #if defined(BOARD_HAS_ELRS_DETECT)
     s_config.elrs_scan_enable = true; // default ON (owner ruling 2026-12-29);
                                       // covers the no-SD and missing-key paths
+    s_config.elrs_period_s = 0;       // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
 #endif
   }
 
@@ -106,6 +107,14 @@
     if (doc["elrs_scan_enable"].is<bool>()) {
       s_config.elrs_scan_enable = doc["elrs_scan_enable"].as<bool>();
     }
+    // Optional int key; absent/malformed -> default (0 = built-in 300 ms).
+    // Clamped to [0, 3600] seconds.
+    if (doc["elrs_period_s"].is<int>()) {
+      long p = doc["elrs_period_s"].as<long>();
+      if (p < 0) p = 0;
+      if (p > 3600) p = 3600;
+      s_config.elrs_period_s = (uint16_t)p;
+    }
 #endif
 
     if (doc["dronetype"].is<JsonArray>()) {
@@ -176,6 +185,7 @@
       s_stub.elrs_scan_enable = true; // default ON on no-SD boards (XIAO S3):
                                       // no config file exists, so the field is
                                       // always the default (owner ruling).
+      s_stub.elrs_period_s = 0;       // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
 #endif
       s_stubReady = true;
     }

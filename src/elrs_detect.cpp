@@ -394,13 +394,17 @@ static void elrsReportPresence(const bool hit) {
   }
 }
 
+// Burst period in ms: cached from config (elrs_period_s) at init; 0 (or an
+// absent key) keeps the built-in ELRS_CHECK_INTERVAL_MS default.
+static uint32_t s_elrsPeriodMs = ELRS_CHECK_INTERVAL_MS;
+
 // Dedicated low-priority burst task (created by elrsDetectInit). Priority 0 =
 // below every RemoteID task; the sniffer tasks mostly delay, so the burst gets
 // CPU in practice (bench-verify; raise priority if bursts starve). Stack 6144:
 // correlator scratch is file-scope static, so the stack stays shallow.
 static void elrsDetectTask(void *parameter) {
   for (;;) {
-    vTaskDelay(pdMS_TO_TICKS(ELRS_CHECK_INTERVAL_MS));
+    vTaskDelay(pdMS_TO_TICKS(s_elrsPeriodMs));
     elrsBurstActive = true;               // pause BLE scan + channel hop
     vTaskDelay(pdMS_TO_TICKS(20));        // settle: let owners observe the flag
     const bool hit = elrsRunBurst();      // bounded; restores ch 6 internally
@@ -418,6 +422,9 @@ bool elrsDetectInit(void) {
     Serial.println("ELRS: disabled by config (elrs_scan_enable=false)");
     return false;
   }
+  // F2: burst period from config; 0 -> built-in ELRS_CHECK_INTERVAL_MS (300 ms).
+  const uint16_t ps = configGet()->elrs_period_s;
+  s_elrsPeriodMs = (ps == 0u) ? ELRS_CHECK_INTERVAL_MS : ((uint32_t)ps * 1000u);
 #if defined(BOARD_HAS_PSRAM)
   // Decimation staging in PSRAM (see g_decRe declaration above). Runs before
   // the self-test; a failure disables only the detector, never BLE/WiFi.
