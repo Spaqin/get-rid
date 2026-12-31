@@ -10,6 +10,7 @@
 
 #include "esp_wifi.h"           // esp_wifi_set_channel / WIFI_SECOND_CHAN_NONE (radio restore)
 #include "heap_memory_layout.h" // SOC_RESERVE_MEMORY_REGION (public Apache-2.0 IDF API)
+#include "esp_heap_caps.h"      // heap_caps_malloc / MALLOC_CAP_SPIRAM (PSRAM staging)
 #include "audio.h"              // audioBeep (Task 5 alert; silent stub off I2S boards)
 #include "led.h"                // ledSetRgb / ledShow (Task 5 alert)
 #include "config.h"             // elrs_scan_enable toggle (Task 6)
@@ -210,7 +211,29 @@ static void elrsNormalizeReIm(float *re, float *im, unsigned n) {
 
 // Task 4 burst scratch (file scope: the burst path and the Task 3 entry share
 // one allocation; internal SRAM only, no PSRAM).
+#if defined(BOARD_HAS_PSRAM)
+// PSRAM-resident decimation staging (E32N28P: 8 MB OPI PSRAM). Keeps ~48 KiB
+// of internal SRAM for the BLE controller: bench crash 2026-12-31 - BLE_INIT
+// "Malloc failed" when ELRS BSS + the 64 KiB IQ aperture reservation squeezed
+// the ~131 KB internal heap (dram0 ends 0x3fcdb700). Boards without PSRAM
+// keep the static arrays below (unchanged footprint).
+static float *g_decRe = nullptr, *g_decIm = nullptr;
+static bool elrsAllocDecBuffers(void) {
+  g_decRe = (float *)heap_caps_malloc(ELRS_DECIM_MAX * sizeof(float),
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  g_decIm = (float *)heap_caps_malloc(ELRS_DECIM_MAX * sizeof(float),
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (g_decRe == nullptr || g_decIm == nullptr) {
+    // Degrade the detector only - do NOT fall back to 48 KiB of internal SRAM,
+    // that re-creates the BLE heap exhaustion this move fixes.
+    Serial.println("ELRS rx: PSRAM alloc failed - detector disabled");
+    return false;
+  }
+  return true;
+}
+#else
 static float g_decRe[ELRS_DECIM_MAX], g_decIm[ELRS_DECIM_MAX];
+#endif
 
 // One up-chirp symbol reference: phase(n+1)-phase(n) = PI*k*(2n+1)/N - PI*k
 // with k = BW/analysis-rate, so the instantaneous frequency sweeps
@@ -402,6 +425,11 @@ bool elrsDetectInit(void) {
     Serial.println("ELRS: disabled by config (elrs_scan_enable=false)");
     return false;
   }
+#if defined(BOARD_HAS_PSRAM)
+  // Decimation staging in PSRAM (see g_decRe declaration above). Runs before
+  // the self-test; a failure disables only the detector, never BLE/WiFi.
+  if (!elrsAllocDecBuffers()) return false;
+#endif
   // Task 2 radio-path self-test. Runs once at boot, before the RemoteID
   // scan/hop tasks are created (main.cpp calls elrsDetectInit() above the
   // task-creation block), so it cannot race the channel hopper. Tune to the
