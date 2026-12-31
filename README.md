@@ -151,7 +151,7 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 - **Output:** a distinct JSON-free `ELRS: link present` / `ELRS: link absent` serial line plus a single amber beep/LED alert; `mesh-mapper.py` intentionally does not match or log the `ELRS:` line (ELRS is not a RemoteID detection and never enters the detection CSV/KML)
 - **Known gap:** FLRC / GFSK 4.x fast rates are not detected (LoRa-chirp correlator only) — accepted design limit
 - **Channel plan:** assumes the default ELRS anchors (4.x 2440.4 MHz / 3.x 2441.4 MHz); custom hop configs may shift them
-- **Memory:** no PSRAM required — capture aperture and correlator scratch live in internal SRAM
+- **Memory:** capture aperture lives in a reserved internal SRAM region; the 48 KiB decimation staging is allocated from PSRAM (E32N28P/S3) — allocation failure disables the detector rather than falling back to internal SRAM
 
 ### Thread-Safe Architecture
 - **ISR-Safe Design:** All callbacks use critical sections for atomic flag updates
