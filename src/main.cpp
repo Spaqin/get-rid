@@ -681,14 +681,20 @@ void setup() {
   delay(250);
   ledOff();
   
+  initializeWiFi();
+
 #if defined(BOARD_HAS_ELRS_DETECT)
   // ELRS sync-anchor presence detector. The detector creates its own task
   // inside elrsDetectInit (no xTaskCreate here). Capability-gated at the
   // call site so XIAO builds never reference the symbol (footprint identical).
+  // MUST run after initializeWiFi(): the PHY-level tuning calls (set_chanfreq /
+  // set_rf_freq_offset, libphy.a) dispatch through g_phyFuns, which the WiFi/PHY
+  // stack only populates during WiFi init - calling it earlier dereferences NULL
+  // (LoadProhibited @ 0x5c on hardware, 2026-12-31). Still above the
+  // task-creation block so it cannot race the channel hopper.
   elrsDetectInit();
 #endif
 
-  initializeWiFi();
   initializeBLE();
   
   // Create print queue
