@@ -74,6 +74,16 @@ static void elrsTuneToChannel(unsigned channel) {
   set_rf_freq_offset(0u, 2396u + channel, 400);
 }
 
+// Inverse of elrsTuneToChannel: the ROM call lands the RX on (2396 + channel)
+// MHz plus a 400 kHz offset (set_rf_freq_offset(0, mhz, khz) is absolute -
+// confirmed against rx_lo.h's {khz/1000, khz%1000} plan split), so
+// channel = anchor - 2396.4 (2440.4 -> 44, 2441.4 -> 45). A wrong base here
+// tunes into WiFi ch6 instead of the ELRS anchors - bench-verified
+// 2026-12-31 (energy ~5e8 = WiFi signal, zero LoRa correlations).
+static unsigned elrsChannelForAnchor(float anchorMhz) {
+  return (unsigned)(anchorMhz - 2396.4f + 0.5f);
+}
+
 // Bring the RX path up for a raw dump (mirrors the proven S3 sequence): select
 // PBUS work mode, power the RX chain, enable the RX clock, then settle.
 static void elrsRxBringUp(void) {
@@ -338,7 +348,7 @@ volatile bool elrsBurstActive = false; // single writer (this task); readers ski
 // ELRS_SUBCAPS_PER_ATTEMPT dumps into the analysis buffer, correlate. True =
 // LoRa preamble run detected. Does NOT restore the channel (caller does).
 static bool elrsTryAnchor(float anchorMhz, unsigned long deadlineUs) {
-  const unsigned channel = (unsigned)(anchorMhz - 2400.4f + 0.5f);
+  const unsigned channel = elrsChannelForAnchor(anchorMhz);
   elrsTuneToChannel(channel);
   elrsRxBringUp();
   unsigned filled = 0u;
@@ -441,7 +451,7 @@ bool elrsDetectInit(void) {
   // mean no ELRS link is present, or the link is on the other version's anchor
   // (ELRS 3.x uses channel 41 / 2441.4 MHz, the same mechanism). words=0 means
   // the capture path itself did not complete.
-  const unsigned channel_4x = (unsigned)(ELRS_ANCHOR_MHZ_4X - 2400.4f + 0.5f); // 40
+  const unsigned channel_4x = elrsChannelForAnchor(ELRS_ANCHOR_MHZ_4X); // 44
   elrsTuneToChannel(channel_4x);
   elrsRxBringUp();
   const unsigned words = elrsCaptureWindow(6u); // 16 MS/s hardware path
