@@ -139,23 +139,6 @@ static unsigned elrsCaptureWindow(unsigned rate_divider) {
   return n;
 }
 
-// Rough signal energy of the captured window: mean |IQ|^2. Each 32-bit dump word
-// is treated as two sign-extended 16-bit components (I, Q). The exact raw-word
-// packing is a hardware detail to confirm on the bench; a strong in-band signal
-// raises this metric above the noise floor regardless of the precise bit layout,
-// which is all the Task 2 radio-path diagnostic needs.
-static float elrsWindowEnergy(unsigned words) {
-  if (words == 0u) return 0.0f;
-  double acc = 0.0;
-  for (unsigned i = 0; i < words; i++) {
-    const uint32_t w = ELRS_DUMP_APERTURE[i];
-    const int32_t i_part = (int32_t)(int16_t)(w & 0xffffu);
-    const int32_t q_part = (int32_t)(int16_t)(w >> 16);
-    acc += (double)i_part * (double)i_part + (double)q_part * (double)q_part;
-  }
-  return (float)(acc / (double)words);
-}
-
 // ---------------------------------------------------------------------------
 // Task 3: LoRa preamble correlator (clean-room).
 //
@@ -443,22 +426,19 @@ bool elrsDetectInit(void) {
   // Task 2 radio-path self-test. Runs once at boot, before the RemoteID
   // scan/hop tasks are created (main.cpp calls elrsDetectInit() above the
   // task-creation block), so it cannot race the channel hopper. Tune to the
-  // ELRS 4.x sync anchor, capture one IQ window, report energy, and hand the
-  // radio back to the RemoteID sniffer. Task 4 adds the periodic burst
-  // scheduler below (both anchors, bounded attempts, BLE/WiFi pause + resume).
+  // ELRS 4.x sync anchor, capture one IQ window, report the anchor frequency
+  // and captured word count, and hand the radio back to the RemoteID sniffer.
+  // Task 4 adds the periodic burst scheduler below (both anchors, bounded
+  // attempts, BLE/WiFi pause + resume).
   //
-  // Note: low energy at this anchor is NOT by itself a radio failure - it can
-  // mean no ELRS link is present, or the link is on the other version's anchor
-  // (ELRS 3.x uses channel 41 / 2441.4 MHz, the same mechanism). words=0 means
-  // the capture path itself did not complete.
+  // Note: words=0 means the capture path itself did not complete.
   const unsigned channel_4x = elrsChannelForAnchor(ELRS_ANCHOR_MHZ_4X); // 44
   elrsTuneToChannel(channel_4x);
   elrsRxBringUp();
   const unsigned words = elrsCaptureWindow(6u); // 16 MS/s hardware path
-  const float energy = elrsWindowEnergy(words);
   if (words > 0u) {
-    Serial.printf("ELRS rx: anchor=%.1fMHz energy=%.0f words=%u\n",
-                  ELRS_ANCHOR_MHZ_4X, energy, words);
+    Serial.printf("ELRS rx: anchor=%.1fMHz words=%u\n",
+                  ELRS_ANCHOR_MHZ_4X, words);
   } else {
     Serial.println("ELRS rx: capture failed (no IQ window; check radio path)");
   }
