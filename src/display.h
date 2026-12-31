@@ -38,3 +38,12 @@ void displayShowState(display_state_t state, const id_data *uav);
 // init failed or the board has no battery ADC. Call sites in main.cpp are
 // capability-gated; the XIAO stub is never referenced (footprint identical).
 void displayShowBattery(void);
+
+// ELRS presence indicator (F3, E32N28P only): redraws ONLY the lower-right
+// indicator corner - no full-screen redraw, no flicker. Draws "FPV (ELRS)!"
+// while an ELRS link is latched present; clears the corner when not. Called
+// on every presence change from loop(); also drawn as part of
+// displayShowState(). No-op when the panel init failed or the board has no
+// panel. Call sites in main.cpp are capability-gated; the XIAO stub is never
+// referenced (footprint identical).
+void displayShowElrs(bool present);

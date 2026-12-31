@@ -747,6 +747,21 @@ void loop() {
     displayShowBattery();
   }
 #endif
+
+#if defined(BOARD_HAS_LCD) && defined(BOARD_HAS_ELRS_DETECT)
+  // ELRS presence indicator (F3): poll the detector's presence latch (cheap
+  // volatile read) and redraw ONLY the lower-right corner when it changes -
+  // no per-loop SPI traffic, no flicker. A one-burst-stale value on the
+  // indicator is fine (the latch holds 8 s; bursts are seconds apart).
+  static bool s_lastElrsPresent = false;
+  static bool s_elrsInitialized = false;
+  const bool now = elrsDetectPresent();
+  if (!s_elrsInitialized || now != s_lastElrsPresent) {
+    s_elrsInitialized = true;
+    s_lastElrsPresent = now;
+    displayShowElrs(now);
+  }
+#endif
   
   // Status message every 60 seconds
   if ((current_millis - last_status) > 60000UL) {
