@@ -11,9 +11,10 @@
 #include "esp_wifi.h"           // esp_wifi_set_channel / WIFI_SECOND_CHAN_NONE (radio restore)
 #include "heap_memory_layout.h" // SOC_RESERVE_MEMORY_REGION (public Apache-2.0 IDF API)
 #include "esp_heap_caps.h"      // heap_caps_malloc / MALLOC_CAP_SPIRAM (PSRAM staging)
-#include "audio.h"              // audioBeep (Task 5 alert; silent stub off I2S boards)
+#include "audio.h"              // audioBeep / audioPlayWav (Task 5 alert; WAV path F4)
 #include "led.h"                // ledSetRgb / ledShow (Task 5 alert)
-#include "config.h"             // elrs_scan_enable toggle (Task 6)
+#include "config.h"             // elrs_scan_enable / elrs_audio_path (Task 6, F4)
+#include "sd_card.h"            // sdMounted() - WAV playback gate (F4)
 
 // ---------------------------------------------------------------------------
 // ESP32-S3 Wi-Fi MAC raw ADC/IQ dump engine - clean-room re-implementation.
@@ -384,7 +385,22 @@ static void elrsReportPresence(const bool hit) {
   if (present && !g_wasPresent) {
     g_wasPresent = true;
     Serial.println("ELRS: link present");
-    audioBeep(ELRS_ALERT_FREQ_HZ, ELRS_ALERT_MS); // single high beep
+    // F4: optional per-config WAV alert (mirrors the RID detection pattern in
+    // main.cpp): I2S boards with a card play elrs_audio_path; any failure or
+    // absent/empty key falls back to the single beep. Compiles out on XIAO S3
+    // (no BOARD_HAS_I2S_AUDIO, no SD) -> always beeps.
+    bool wav_played = false;
+#if defined(BOARD_HAS_I2S_AUDIO)
+    if (sdMounted()) {
+      const device_config_t *cfg = configGet();
+      if (cfg && cfg->elrs_audio_path[0] != '\0') {
+        wav_played = audioPlayWav(cfg->elrs_audio_path);
+      }
+    }
+#endif
+    if (!wav_played) {
+      audioBeep(ELRS_ALERT_FREQ_HZ, ELRS_ALERT_MS); // single high beep (fallback)
+    }
     static const uint8_t kAmber[3] = {255, 160, 0}; // distinct from red detect
     ledSetRgb(kAmber[0], kAmber[1], kAmber[2]);
     ledShow(kAmber);

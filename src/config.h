@@ -29,6 +29,7 @@ typedef struct {
 #if defined(BOARD_HAS_ELRS_DETECT)
   bool elrs_scan_enable;   // ELRS presence scanning (default true; E32N28P opt-out)
   uint16_t elrs_period_s;  // ELRS burst period, seconds (0 = built-in 300 ms default; 1-3600)
+  char elrs_audio_path[64]; // optional WAV path for the ELRS alert (empty = beep fallback)
 #endif
 } device_config_t;
 

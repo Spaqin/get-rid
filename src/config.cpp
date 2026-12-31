@@ -36,6 +36,7 @@
     s_config.elrs_scan_enable = true; // default ON (owner ruling 2026-12-29);
                                       // covers the no-SD and missing-key paths
     s_config.elrs_period_s = 0;       // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
+    s_config.elrs_audio_path[0] = '\0'; // absent/empty key -> beep alert fallback
 #endif
   }
 
@@ -115,6 +116,8 @@
       if (p > 3600) p = 3600;
       s_config.elrs_period_s = (uint16_t)p;
     }
+    // Optional string key; missing/non-string leaves dst as-is (empty -> beep).
+    copyOptStr(s_config.elrs_audio_path, sizeof(s_config.elrs_audio_path), doc["elrs_audio_path"]);
 #endif
 
     if (doc["dronetype"].is<JsonArray>()) {
@@ -186,6 +189,7 @@
                                       // no config file exists, so the field is
                                       // always the default (owner ruling).
       s_stub.elrs_period_s = 0;       // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
+      s_stub.elrs_audio_path[0] = '\0'; // no SD -> beep alert fallback always
 #endif
       s_stubReady = true;
     }
