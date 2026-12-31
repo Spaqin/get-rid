@@ -146,7 +146,7 @@ Get-RID also features audio alerts with a non-blocking buzzer implementation run
 ### ELRS Presence Detection
 - **What it detects:** the presence of a non-RemoteID ELRS LoRa link on the 2.4 GHz sync anchor — boolean only, no decode, no content, no UID
 - **Boards:** E32N28P and XIAO ESP32-S3 (same ESP32-S3 radio); XIAO ESP32-C5 not supported (different radio)
-- **Coexistence:** ~5 s bounded bursts (≤ ~200 ms, ≤ 3 attempts) on a low-priority task; the BLE scan and WiFi channel hop pause during a burst and resume after; RemoteID scanning stays live between bursts
+- **Coexistence:** ~300 ms-cadence bounded bursts (≤ ~200 ms each, ≤ 3 attempts) on a low-priority task; the BLE scan and WiFi channel hop pause during a burst and resume after; RemoteID scanning stays live between bursts
 - **Config:** `"elrs_scan_enable": false` in `/config.json` disables it (default **on**); only meaningful on the E32N28P — the XIAO S3 has no SD card, so ELRS is always on there
 - **Output:** a distinct JSON-free `ELRS: link present` / `ELRS: link absent` serial line plus a single amber beep/LED alert; `mesh-mapper.py` intentionally does not match or log the `ELRS:` line (ELRS is not a RemoteID detection and never enters the detection CSV/KML)
 - **Known gap:** FLRC / GFSK 4.x fast rates are not detected (LoRa-chirp correlator only) — accepted design limit

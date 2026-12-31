@@ -42,7 +42,7 @@ bool elrsDetectPresent(void);
                                          // rate is decimated down to this).
 
 // Task 4 burst-scheduler constants (owner ruling: ~5 s between bursts).
-#define ELRS_CHECK_INTERVAL_MS   5000   // ~5 s between bursts (owner ruling)
+#define ELRS_CHECK_INTERVAL_MS   300    // ~300 ms between bursts (owner ruling 2026-12-31: FHSS sync duty = 1.25%, 5 s cadence caught ~1-4%/burst)
 #define ELRS_BURST_MAX_MS        200    // hard ceiling per burst
 #define ELRS_ATTEMPTS_PER_BURST  3      // recapture attempts (sync can be missed)
 #define ELRS_WINDOW_MS           40     // per-attempt capture window (NOMINAL:
