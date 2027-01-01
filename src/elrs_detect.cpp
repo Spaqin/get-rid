@@ -410,6 +410,11 @@ static void elrsReportPresence(const bool hit) {
   if (hit) {
     g_hit2Ms = g_hit1Ms; // shift: previous most-recent becomes second
     g_hit1Ms = millis();
+    // TEMP DIAGNOSTIC (zero-detection regression triage): log every correlation
+    // hit with its margin. corr >= ~1.5x indicates a real LoRa lock; ~1.0-1.3x
+    // is noise. One line per burst max (<= ~3/sec). Remove after root-causing.
+    Serial.printf("ELRS: hit anchor=%.1fMHz sf=%u corr=%.2fx\n",
+                  g_corrAnchorMhz, g_corrSf, g_corrMargin);
   }
   const bool present = elrsPresentConfirmed();
   if (present && !g_wasPresent) {
