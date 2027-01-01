@@ -383,19 +383,35 @@ static bool elrsRunBurst(void) {
   return false;
 }
 
-// Task 5: presence latch + transition output. One hit latches "present"; the
-// latch refreshes on every hit and expires ELRS_PRESENT_LATCH_MS after the
-// last. Output is JSON-free with a distinct "ELRS:" prefix - never
+// Task 5: presence confirmation + transition output. "Present" requires TWO
+// correlation hits inside ELRS_PRESENT_LATCH_MS (the confirmation window); a
+// single burst hit is noise and does not latch (owner ruling 2026-12-31:
+// N=2 within 15 s rejects the intermittent boot false alarm). Equivalent to
+// "the second-most-recent hit is itself inside the window", so two timestamps
+// suffice. Output is JSON-free with a distinct "ELRS:" prefix - never
 // send_json_fast / sdLogLine / mesh-mapper (owner ruling: ELRS is not a
 // RemoteID detection and must not enter the detection CSV/KML pipeline).
-static volatile uint32_t g_lastHitMs = 0u;
+static volatile uint32_t g_hit1Ms = 0u; // most recent correlation hit
+static volatile uint32_t g_hit2Ms = 0u; // second-most-recent hit (0 = none yet)
 static bool g_wasPresent = false;
 
-static void elrsReportPresence(const bool hit) {
+// Shared presence test (>=2 hits inside the window). Used by BOTH
+// elrsReportPresence() and elrsDetectPresent() so the burst alert and the
+// display indicator can never disagree. Reads one volatile 32-bit word
+// (atomic on ESP32); the writer's two-word shift is only ever observed as
+// old-or-new g_hit2Ms, both valid timestamps - no tearing.
+static bool elrsPresentConfirmed(void) {
   const uint32_t now = millis();
-  if (hit) g_lastHitMs = now;
-  const bool present = g_lastHitMs != 0u &&
-                       (uint32_t)(now - g_lastHitMs) < ELRS_PRESENT_LATCH_MS;
+  return g_hit2Ms != 0u &&
+         (uint32_t)(now - g_hit2Ms) < ELRS_PRESENT_LATCH_MS;
+}
+
+static void elrsReportPresence(const bool hit) {
+  if (hit) {
+    g_hit2Ms = g_hit1Ms; // shift: previous most-recent becomes second
+    g_hit1Ms = millis();
+  }
+  const bool present = elrsPresentConfirmed();
   if (present && !g_wasPresent) {
     g_wasPresent = true;
     Serial.printf("ELRS: link present (anchor=%.1fMHz sf=%u corr=%.2fx threshold)\n",
@@ -422,6 +438,7 @@ static void elrsReportPresence(const bool hit) {
   } else if (!present && g_wasPresent) {
     g_wasPresent = false;
     Serial.println("ELRS: link absent");
+    ledOff(); // clear the amber LED set on present (was stuck solid on absent)
   }
 }
 
@@ -490,11 +507,10 @@ bool elrsDetectInit(void) {
 }
 
 bool elrsDetectPresent(void) {
-  // Task 5: live latch. True while within ELRS_PRESENT_LATCH_MS of the last
-  // correlation hit (volatile word read; ESP32 32-bit loads are atomic).
-  const uint32_t now = millis();
-  return g_lastHitMs != 0u &&
-         (uint32_t)(now - g_lastHitMs) < ELRS_PRESENT_LATCH_MS;
+  // Task 5: live confirmation window. True when TWO correlation hits fall
+  // inside ELRS_PRESENT_LATCH_MS (shared helper - the same expression the
+  // burst alert uses, so indicator and alert can never disagree).
+  return elrsPresentConfirmed();
 }
 
 #endif // BOARD_HAS_ELRS_DETECT

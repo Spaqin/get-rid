@@ -58,11 +58,12 @@ bool elrsDetectPresent(void);
 // writer, readers only skip work).
 extern volatile bool elrsBurstActive;
 
-// Task 5: presence latch + alert constants. One correlation hit latches
-// "present" (a miss is a full miss; retries are per-burst); the latch
-// refreshes on every hit and expires this long after the last one, so
-// alerts do not spam per burst. Alert is a single high beep + amber LED,
-// distinct from the RemoteID 1000 Hz DETECT_FREQ sequence + red LED.
-#define ELRS_PRESENT_LATCH_MS 8000 // "present" stays latched this long
+// Task 5: presence confirmation + alert constants. "Present" requires TWO
+// correlation hits inside ELRS_PRESENT_LATCH_MS (the confirmation window); a
+// single burst hit is noise and does not latch (owner ruling 2026-12-31:
+// N=2 within 15 s rejects the intermittent boot false alarm). Alert is a
+// single high beep + amber LED, distinct from the RemoteID 1000 Hz
+// DETECT_FREQ sequence + red LED.
+#define ELRS_PRESENT_LATCH_MS 15000 // confirmation window (was an 8 s latch)
 #define ELRS_ALERT_FREQ_HZ    1600 // single beep (RemoteID detect = 1000 Hz)
 #define ELRS_ALERT_MS         150
