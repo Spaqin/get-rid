@@ -244,6 +244,14 @@ static void elrsChirpRef(unsigned sf, float *re, float *im) {
   }
 }
 
+// Diagnostics carried from the correlator to the "link present" serial line:
+// the confirming anchor, LoRa SF, and margin (confirm magnitude / confThr,
+// >= 1.0 when a burst reported a hit). Written by the burst/correlate path,
+// read by elrsReportPresence. Diagnostic only - never a detection output.
+static float g_corrAnchorMhz = 0.0f;
+static unsigned g_corrSf = 0u;
+static float g_corrMargin = 0.0f;
+
 // Correlate a prepared (decimated + RMS-normalized) analysis buffer. True when
 // any SF in the covered range shows a preamble run of >= ELRS_CORR_MIN_RUN
 // symbols above threshold AND the PHASES-swept TAPS-symbol template sum
@@ -294,7 +302,12 @@ static bool elrsCorrelateBuffer(const float *decRe, const float *decIm,
           tr += symRe[k] * c + symIm[k] * sn;
           ti += symIm[k] * c - symRe[k] * sn;
         }
-        if (sqrtf(tr * tr + ti * ti) >= confThr) return true;
+        const float confMag = sqrtf(tr * tr + ti * ti);
+        if (confMag >= confThr) {
+          g_corrSf = sf;                    // diagnostic: confirming SF
+          g_corrMargin = confMag / confThr; // diagnostic: margin over threshold
+          return true;
+        }
       }
     }
   }
@@ -358,6 +371,7 @@ static bool elrsRunBurst(void) {
   static bool use4x = true; // 4.x primary, 3.x secondary; alternate per burst
   const float anchor = use4x ? ELRS_ANCHOR_MHZ_4X : ELRS_ANCHOR_MHZ_3X;
   use4x = !use4x;
+  g_corrAnchorMhz = anchor; // diagnostic: this burst's anchor (see report line)
   for (unsigned attempt = 0u; attempt < ELRS_ATTEMPTS_PER_BURST; attempt++) {
     if (micros() > deadlineUs) break;
     if (elrsTryAnchor(anchor, deadlineUs)) {
@@ -384,7 +398,8 @@ static void elrsReportPresence(const bool hit) {
                        (uint32_t)(now - g_lastHitMs) < ELRS_PRESENT_LATCH_MS;
   if (present && !g_wasPresent) {
     g_wasPresent = true;
-    Serial.println("ELRS: link present");
+    Serial.printf("ELRS: link present (anchor=%.1fMHz sf=%u corr=%.2fx threshold)\n",
+                  g_corrAnchorMhz, g_corrSf, g_corrMargin);
     // F4: optional per-config WAV alert (mirrors the RID detection pattern in
     // main.cpp): I2S boards with a card play elrs_audio_path; any failure or
     // absent/empty key falls back to the single beep. Compiles out on XIAO S3
