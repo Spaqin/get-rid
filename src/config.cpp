@@ -33,7 +33,7 @@
     s_config.battery_divider_ratio = 2.0f;
     s_config.dronetype_count = 0;
 #if defined(BOARD_HAS_ELRS_DETECT)
-    s_config.elrs_scan_enable = true; // default ON (owner ruling 2026-12-29);
+    s_config.elrs_scan_enable = true; // default ON;
                                       // covers the no-SD and missing-key paths
     s_config.elrs_period_s = 0;       // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
     s_config.elrs_audio_path[0] = '\0'; // absent/empty key -> beep alert fallback
@@ -187,7 +187,7 @@
 #if defined(BOARD_HAS_ELRS_DETECT)
       s_stub.elrs_scan_enable = true; // default ON on no-SD boards (XIAO S3):
                                       // no config file exists, so the field is
-                                      // always the default (owner ruling).
+                                      // always the default.
       s_stub.elrs_period_s = 0;       // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
       s_stub.elrs_audio_path[0] = '\0'; // no SD -> beep alert fallback always
 #endif

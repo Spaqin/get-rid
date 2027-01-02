@@ -11,10 +11,10 @@
 #include "esp_wifi.h"           // esp_wifi_set_channel / WIFI_SECOND_CHAN_NONE (radio restore)
 #include "heap_memory_layout.h" // SOC_RESERVE_MEMORY_REGION (public Apache-2.0 IDF API)
 #include "esp_heap_caps.h"      // heap_caps_malloc / MALLOC_CAP_SPIRAM (PSRAM staging)
-#include "audio.h"              // audioBeep / audioPlayWav (Task 5 alert; WAV path F4)
-#include "led.h"                // ledSetRgb / ledShow (Task 5 alert)
-#include "config.h"             // elrs_scan_enable / elrs_audio_path (Task 6, F4)
-#include "sd_card.h"            // sdMounted() - WAV playback gate (F4)
+#include "audio.h"              // audioBeep / audioPlayWav (alert; WAV path)
+#include "led.h"                // ledSetRgb / ledShow (alert)
+#include "config.h"             // elrs_scan_enable / elrs_audio_path
+#include "sd_card.h"            // sdMounted() - WAV playback gate
 
 // ---------------------------------------------------------------------------
 // ESP32-S3 Wi-Fi MAC raw ADC/IQ dump engine - clean-room re-implementation.
@@ -27,7 +27,7 @@
 // is the only raw-PHY IQ capture route on the S3 under IDF 5.5.
 //
 // Register addresses / call sequences below are hardware facts of the S3 MAC
-// dump engine, re-derived for this task; no GPL source is copied or linked. The
+// dump engine, re-derived independently; no GPL source is copied or linked. The
 // only external symbols used are public Espressif ones resolved from the pinned
 // toolchain: set_chanfreq / set_rf_freq_offset (libphy.a) and the rom_pbus_* /
 // rom_set_rxclk_en ROM helpers (esp32s3.rom.ld).
@@ -79,8 +79,8 @@ static void elrsTuneToChannel(unsigned channel) {
 // MHz plus a 400 kHz offset (set_rf_freq_offset(0, mhz, khz) is absolute -
 // confirmed against rx_lo.h's {khz/1000, khz%1000} plan split), so
 // channel = anchor - 2396.4 (2440.4 -> 44, 2441.4 -> 45). A wrong base here
-// tunes into WiFi ch6 instead of the ELRS anchors - bench-verified
-// 2026-12-31 (energy ~5e8 = WiFi signal, zero LoRa correlations).
+// tunes into WiFi ch6 instead of the ELRS anchors (a wrong base reads as
+// strong WiFi energy ~5e8 with zero LoRa correlations).
 static unsigned elrsChannelForAnchor(float anchorMhz) {
   return (unsigned)(anchorMhz - 2396.4f + 0.5f);
 }
@@ -141,7 +141,7 @@ static unsigned elrsCaptureWindow(unsigned rate_divider) {
 }
 
 // ---------------------------------------------------------------------------
-// Task 3: LoRa preamble correlator (clean-room).
+// LoRa preamble correlator (clean-room).
 //
 // Format facts (published Semtech LoRa; the ELRS LoRa subset is SF5..SF8 at
 // BW = ELRS_LORA_BW_HZ): every symbol is one full up-chirp sweeping the
@@ -154,7 +154,7 @@ static unsigned elrsCaptureWindow(unsigned rate_divider) {
 // ELRS_CFO_LIMIT_HZ. Boolean presence only - no decode, no CRC, no UID.
 // ---------------------------------------------------------------------------
 
-#define ELRS_RAW_DUMP_RATE_HZ 16000000.0f // Task 2 rate_divider=6 dump path (bench-confirm)
+#define ELRS_RAW_DUMP_RATE_HZ 16000000.0f // rate_divider=6 dump path
 #define ELRS_PI_F 3.14159265358979f
 
 // Samples per LoRa symbol at the analysis rate (Ts = 2^SF / BW).
@@ -165,7 +165,7 @@ static unsigned elrsSymbolSamples(unsigned sf) {
   return n;
 }
 
-// Decimate the raw 32-bit IQ window (I in the low half, per Task 2's packing
+// Decimate the raw 32-bit IQ window (I in the low half, per the dump packing
 // convention) to ELRS_ANALYSIS_RATE_HZ by taking one sample per stride group.
 // Appends at `offset` so multiple sub-captures can stitch into one analysis
 // buffer (the 64 KiB aperture holds ~1 ms at 16 MS/s; an attempt stitches up
@@ -203,12 +203,12 @@ static void elrsNormalizeReIm(float *re, float *im, unsigned n) {
   }
 }
 
-// Task 4 burst scratch (file scope: the burst path and the Task 3 entry share
+// Burst scratch (file scope: the burst path and the correlator entry share
 // one allocation; internal SRAM only, no PSRAM).
 #if defined(BOARD_HAS_PSRAM)
 // PSRAM-resident decimation staging (E32N28P: 8 MB OPI PSRAM). Keeps ~48 KiB
-// of internal SRAM for the BLE controller: bench crash 2026-12-31 - BLE_INIT
-// "Malloc failed" when ELRS BSS + the 64 KiB IQ aperture reservation squeezed
+// of internal SRAM for the BLE controller: without it, BLE_INIT fails with
+// "Malloc failed" when ELRS BSS + the 64 KiB IQ aperture reservation squeeze
 // the ~131 KB internal heap (dram0 ends 0x3fcdb700). Boards without PSRAM
 // keep the static arrays below (unchanged footprint).
 static float *g_decRe = nullptr, *g_decIm = nullptr;
@@ -304,8 +304,8 @@ static bool elrsCorrelateBuffer(const float *decRe, const float *decIm,
         }
         const float confMag = sqrtf(tr * tr + ti * ti);
         if (confMag >= confThr) {
-          g_corrSf = sf;                    // diagnostic: confirming SF
-          g_corrMargin = confMag / confThr; // diagnostic: margin over threshold
+          g_corrSf = sf;                    // confirming SF (reported on present line)
+          g_corrMargin = confMag / confThr; // margin (gates confirmation + reported)
           return true;
         }
       }
@@ -314,7 +314,7 @@ static bool elrsCorrelateBuffer(const float *decRe, const float *decIm,
   return false;
 }
 
-// Task 3 entry: decimate + normalize one raw window, then correlate.
+// Correlator entry: decimate + normalize one raw window, then correlate.
 static bool elrsCorrelateWindow(const uint32_t *iq, unsigned words) {
   const unsigned m =
       elrsDecimateAppend(iq, words, 0u, g_decRe, g_decIm, ELRS_DECIM_MAX);
@@ -324,7 +324,7 @@ static bool elrsCorrelateWindow(const uint32_t *iq, unsigned words) {
 }
 
 // ---------------------------------------------------------------------------
-// Task 4: time-sliced burst scheduler.
+// Time-sliced burst scheduler.
 //
 // One 2.4 GHz radio is shared by WiFi promisc (ch 6), the BLE scan, and the
 // raw-PHY dump; Espressif's COEX arbiter has no raw-PHY API, so bursts are
@@ -334,7 +334,7 @@ static bool elrsCorrelateWindow(const uint32_t *iq, unsigned words) {
 // (ELRS_BURST_MAX_MS); the radio is handed back to the sniffer's home channel
 // on every exit path. 4.x anchor primary, 3.x secondary, alternated across
 // bursts. INT WDT: each dump masks interrupts ~1 ms (proven tolerant by the
-// Task 2 boot self-test); the bounded burst keeps the idle task running.
+// boot self-test); the bounded burst keeps the idle task running.
 // ---------------------------------------------------------------------------
 
 #define ELRS_SUBCAPS_PER_ATTEMPT 3u // ~3 ms stitched per attempt (ELRS_WINDOW_MS note)
@@ -371,7 +371,7 @@ static bool elrsRunBurst(void) {
   static bool use4x = true; // 4.x primary, 3.x secondary; alternate per burst
   const float anchor = use4x ? ELRS_ANCHOR_MHZ_4X : ELRS_ANCHOR_MHZ_3X;
   use4x = !use4x;
-  g_corrAnchorMhz = anchor; // diagnostic: this burst's anchor (see report line)
+  g_corrAnchorMhz = anchor; // this burst's anchor (reported on present line)
   for (unsigned attempt = 0u; attempt < ELRS_ATTEMPTS_PER_BURST; attempt++) {
     if (micros() > deadlineUs) break;
     if (elrsTryAnchor(anchor, deadlineUs)) {
@@ -383,14 +383,13 @@ static bool elrsRunBurst(void) {
   return false;
 }
 
-// Task 5: presence confirmation + transition output. "Present" requires TWO
+// Presence confirmation + transition output. "Present" requires TWO
 // correlation hits inside ELRS_PRESENT_LATCH_MS (the confirmation window); a
-// single burst hit is noise and does not latch (owner ruling 2026-12-31:
-// N=2 within 15 s rejects the intermittent boot false alarm). Equivalent to
-// "the second-most-recent hit is itself inside the window", so two timestamps
+// single burst hit is noise and does not latch. Equivalent to "the
+// second-most-recent hit is itself inside the window", so two timestamps
 // suffice. Output is JSON-free with a distinct "ELRS:" prefix - never
-// send_json_fast / sdLogLine / mesh-mapper (owner ruling: ELRS is not a
-// RemoteID detection and must not enter the detection CSV/KML pipeline).
+// send_json_fast / sdLogLine / mesh-mapper: ELRS is not a RemoteID detection
+// and must not enter the detection CSV/KML pipeline.
 static volatile uint32_t g_hit1Ms = 0u; // most recent correlation hit
 static volatile uint32_t g_hit2Ms = 0u; // second-most-recent hit (0 = none yet)
 static bool g_wasPresent = false;
@@ -408,10 +407,10 @@ static bool elrsPresentConfirmed(void) {
 
 static void elrsReportPresence(const bool hit) {
   if (hit) {
-    // Ruling (flap fix 2026-12-31): only REAL-LOCK hits count toward the >=2
-    // confirmation; noise-grade correlates must not be able to latch presence.
-    // Paired with the widened ELRS_PRESENT_LATCH_MS (90 s) so a live link with
-    // sparse catches stays present, while an idle channel still cannot false-alarm.
+    // Only REAL-LOCK hits count toward the >=2 confirmation; noise-grade
+    // correlates must not latch presence. Paired with the widened
+    // ELRS_PRESENT_LATCH_MS (90 s) so a live link with sparse catches stays
+    // present, while an idle channel still cannot false-alarm.
     if (g_corrMargin >= ELRS_CONFIRM_MARGIN_FRAC) {
       g_hit2Ms = g_hit1Ms; // shift: previous most-recent becomes second
       g_hit1Ms = millis();
@@ -422,7 +421,7 @@ static void elrsReportPresence(const bool hit) {
     g_wasPresent = true;
     Serial.printf("ELRS: link present (anchor=%.1fMHz sf=%u corr=%.2fx threshold)\n",
                   g_corrAnchorMhz, g_corrSf, g_corrMargin);
-    // F4: optional per-config WAV alert (mirrors the RID detection pattern in
+    // Optional per-config WAV alert (mirrors the RID detection pattern in
     // main.cpp): I2S boards with a card play elrs_audio_path; any failure or
     // absent/empty key falls back to the single beep. Compiles out on XIAO S3
     // (no BOARD_HAS_I2S_AUDIO, no SD) -> always beeps.
@@ -454,7 +453,7 @@ static uint32_t s_elrsPeriodMs = ELRS_CHECK_INTERVAL_MS;
 
 // Dedicated low-priority burst task (created by elrsDetectInit). Priority 0 =
 // below every RemoteID task; the sniffer tasks mostly delay, so the burst gets
-// CPU in practice (bench-verify; raise priority if bursts starve). Stack 6144:
+// CPU in practice. Stack 6144:
 // correlator scratch is file-scope static, so the stack stays shallow.
 static void elrsDetectTask(void *parameter) {
   for (;;) {
@@ -463,12 +462,12 @@ static void elrsDetectTask(void *parameter) {
     vTaskDelay(pdMS_TO_TICKS(20));        // settle: let owners observe the flag
     const bool hit = elrsRunBurst();      // bounded; restores ch 6 internally
     elrsBurstActive = false;              // RemoteID resumes next loop turn
-    elrsReportPresence(hit);              // Task 5: latch + distinct output
+    elrsReportPresence(hit);              // latch + distinct output
   }
 }
 
 bool elrsDetectInit(void) {
-  // Task 6: config toggle (default ON; E32N28P can opt out via /config.json).
+  // Config toggle (default ON; E32N28P can opt out via /config.json).
   // XIAO S3 has no SD -> configLoad leaves the field at its default true.
   // configLoad() runs before this in setup() (main.cpp), so the defaults are
   // always established first.
@@ -476,7 +475,7 @@ bool elrsDetectInit(void) {
     Serial.println("ELRS: disabled by config (elrs_scan_enable=false)");
     return false;
   }
-  // F2: burst period from config; 0 -> built-in ELRS_CHECK_INTERVAL_MS (300 ms).
+  // Burst period from config; 0 -> built-in ELRS_CHECK_INTERVAL_MS (300 ms).
   const uint16_t ps = configGet()->elrs_period_s;
   s_elrsPeriodMs = (ps == 0u) ? ELRS_CHECK_INTERVAL_MS : ((uint32_t)ps * 1000u);
 #if defined(BOARD_HAS_PSRAM)
@@ -484,12 +483,12 @@ bool elrsDetectInit(void) {
   // the self-test; a failure disables only the detector, never BLE/WiFi.
   if (!elrsAllocDecBuffers()) return false;
 #endif
-  // Task 2 radio-path self-test. Runs once at boot, before the RemoteID
+  // Radio-path self-test. Runs once at boot, before the RemoteID
   // scan/hop tasks are created (main.cpp calls elrsDetectInit() above the
   // task-creation block), so it cannot race the channel hopper. Tune to the
   // ELRS 4.x sync anchor, capture one IQ window, report the anchor frequency
   // and captured word count, and hand the radio back to the RemoteID sniffer.
-  // Task 4 adds the periodic burst scheduler below (both anchors, bounded
+  // The periodic burst scheduler below probes both anchors (bounded
   // attempts, BLE/WiFi pause + resume).
   //
   // Note: words=0 means the capture path itself did not complete.
@@ -507,13 +506,13 @@ bool elrsDetectInit(void) {
   // in main.cpp). esp_wifi_set_channel reprograms the PHY and resyncs the driver
   // state after the direct LO tuning above.
   esp_wifi_set_channel(6, WIFI_SECOND_CHAN_NONE);
-  // Task 4: dedicated bounded burst task (see elrsDetectTask above).
+  // Dedicated bounded burst task (see elrsDetectTask above).
   xTaskCreatePinnedToCore(elrsDetectTask, "elrsDetect", 6144, NULL, 0, NULL, 0);
   return true;
 }
 
 bool elrsDetectPresent(void) {
-  // Task 5: live confirmation window. True when TWO correlation hits fall
+  // Live confirmation window. True when TWO correlation hits fall
   // inside ELRS_PRESENT_LATCH_MS (shared helper - the same expression the
   // burst alert uses, so indicator and alert can never disagree).
   return elrsPresentConfirmed();

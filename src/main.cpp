@@ -690,7 +690,7 @@ void setup() {
   // MUST run after initializeWiFi(): the PHY-level tuning calls (set_chanfreq /
   // set_rf_freq_offset, libphy.a) dispatch through g_phyFuns, which the WiFi/PHY
   // stack only populates during WiFi init - calling it earlier dereferences NULL
-  // (LoadProhibited @ 0x5c on hardware, 2026-12-31). Still above the
+  // (LoadProhibited @ 0x5c). Still above the
   // task-creation block so it cannot race the channel hopper.
   elrsDetectInit();
 #endif
@@ -749,10 +749,11 @@ void loop() {
 #endif
 
 #if defined(BOARD_HAS_LCD) && defined(BOARD_HAS_ELRS_DETECT)
-  // ELRS presence indicator (F3): poll the detector's presence latch (cheap
+  // ELRS presence indicator: poll the detector's presence latch (cheap
   // volatile read) and redraw ONLY the lower-right corner when it changes -
   // no per-loop SPI traffic, no flicker. A one-burst-stale value on the
-  // indicator is fine (the latch holds 8 s; bursts are seconds apart).
+  // indicator is fine (the latch holds 90 s, far longer than the ~300 ms
+  // burst cadence).
   static bool s_lastElrsPresent = false;
   static bool s_elrsInitialized = false;
   const bool now = elrsDetectPresent();

@@ -470,7 +470,7 @@ static void drawBatteryWidget(void) {
 
 #endif  // BOARD_HAS_BATTERY_ADC
 
-// --- ELRS presence indicator (F3) --------------------------------------------
+// --- ELRS presence indicator --------------------------------------------
 //
 // Lower-right corner - free in both renderers: the text screens' lowest
 // line ends at y=183 (drone screen) and the GUI renderer's lowest content is
@@ -625,7 +625,7 @@ void displayShowBattery(void) {
 #endif
 }
 
-// ELRS presence indicator entry point (F3): indicator-only redraw, no full
+// ELRS presence indicator entry point: indicator-only redraw, no full
 // screen - safe on presence changes from loop() without flicker. No-op when
 // the panel init failed.
 void displayShowElrs(bool present) {

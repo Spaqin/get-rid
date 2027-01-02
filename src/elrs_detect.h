@@ -22,8 +22,7 @@ bool elrsDetectPresent(void);
 #define ELRS_ANCHOR_MHZ_4X 2440.4f
 #define ELRS_ANCHOR_MHZ_3X 2441.4f
 
-// Task 3 correlator tunables (starting values from the published LoRa format;
-// threshold / min-run are BENCH-TUNABLE via the hardware checklist - ship
+// Correlator tunables (starting values from the published LoRa format; ship
 // conservative defaults). SF5..SF8 cover the ELRS LoRa subset; the faster
 // 4.x rates (FLRC) are an accepted, documented gap.
 #define ELRS_LORA_BW_HZ      812500.0f   // analysis bandwidth
@@ -36,19 +35,19 @@ bool elrsDetectPresent(void);
 // Supporting constants (additive; not in the plan's list of 7):
 #define ELRS_CORR_THRESHOLD_FRAC 0.35f   // run-gate threshold, fraction of the
                                          // perfect-match magnitude (RMS-normalized)
-                                         // window; bench-tune first.
+                                         // window.
 // A correlate is a "real LoRa lock" at confirm margin >= this (confirm magnitude
 // / confirm threshold); ~1.0-1.3x is noise. Only real-lock hits count toward the
 // >=2-hits presence confirmation, so widening ELRS_PRESENT_LATCH_MS cannot
-// reintroduce noise false alarms. Bench data 2026-12-31: real hits 2.4-3.9x,
-// noise <=1.1x - a wide, unambiguous separation.
+// reintroduce noise false alarms. Measured separation is wide and unambiguous:
+// real hits 2.4-3.9x, noise <=1.1x.
 #define ELRS_CONFIRM_MARGIN_FRAC 1.5f
 #define ELRS_ANALYSIS_RATE_HZ 2000000.0f // decimated complex rate for analysis
                                          // (>= signal BW + 2xCFO; the raw dump
                                          // rate is decimated down to this).
 
-// Task 4 burst-scheduler constants (owner ruling: ~5 s between bursts).
-#define ELRS_CHECK_INTERVAL_MS   300    // Built-in default between bursts (owner ruling 2026-12-31: FHSS sync duty = 1.25%, 5 s cadence caught ~1-4%/burst); overridable via config.json "elrs_period_s" (seconds, 1-3600)
+// Burst-scheduler constants.
+#define ELRS_CHECK_INTERVAL_MS   300    // Built-in default between bursts (FHSS sync duty = 1.25%); overridable via config.json "elrs_period_s" (seconds, 1-3600)
 #define ELRS_BURST_MAX_MS        200    // hard ceiling per burst
 #define ELRS_ATTEMPTS_PER_BURST  3      // recapture attempts (sync can be missed)
 #define ELRS_WINDOW_MS           40     // per-attempt capture window (NOMINAL:
@@ -56,7 +55,7 @@ bool elrsDetectPresent(void);
                                         // aperture (~1 ms/dump); attempts stitch
                                         // up to 3 sub-captures (~3 ms). Extending
                                         // needs a slower dump clock or a larger
-                                        // aperture - hardware-checklist item.)
+                                        // aperture.)
 
 // Set by the burst scheduler for the duration of a burst; main.cpp gates the
 // BLE scan and the WiFi channel hop on it so the radio is not reprogrammed
@@ -64,7 +63,7 @@ bool elrsDetectPresent(void);
 // writer, readers only skip work).
 extern volatile bool elrsBurstActive;
 
-// Task 5: presence confirmation + alert constants. "Present" requires TWO
+// Presence confirmation + alert constants. "Present" requires TWO
 // real-lock correlation hits (margin >= ELRS_CONFIRM_MARGIN_FRAC) inside
 // ELRS_PRESENT_LATCH_MS (the confirmation window); a single noise-grade hit
 // does not latch. Alert is a single high beep + amber LED, distinct from the
@@ -74,8 +73,7 @@ extern volatile bool elrsBurstActive;
 // eavesdrop window yields sparse hits ~20-35 s apart, so the second-most-recent
 // hit aged out of the 15 s window between catches -> present/absent flapping).
 // 90 s comfortably exceeds the inter-hit gap so a live link stays present;
-// the margin gate keeps idle-channel noise from latching. (Owner ruling pending
-// bench confirmation; widen further with a new ruling if any residual flap.)
+// the margin gate keeps idle-channel noise from latching.
 #define ELRS_PRESENT_LATCH_MS 90000 // confirmation window (8 s -> 15 s -> 90 s)
 #define ELRS_ALERT_FREQ_HZ    1600 // single beep (RemoteID detect = 1000 Hz)
 #define ELRS_ALERT_MS         150

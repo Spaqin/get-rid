@@ -39,7 +39,7 @@ void displayShowState(display_state_t state, const id_data *uav);
 // capability-gated; the XIAO stub is never referenced (footprint identical).
 void displayShowBattery(void);
 
-// ELRS presence indicator (F3, E32N28P only): redraws ONLY the lower-right
+// ELRS presence indicator (E32N28P only): redraws ONLY the lower-right
 // indicator corner - no full-screen redraw, no flicker. Draws "FPV (ELRS)!"
 // while an ELRS link is latched present; clears the corner when not. Called
 // on every presence change from loop(); also drawn as part of
