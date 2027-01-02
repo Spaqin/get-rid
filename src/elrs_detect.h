@@ -37,6 +37,12 @@ bool elrsDetectPresent(void);
 #define ELRS_CORR_THRESHOLD_FRAC 0.35f   // run-gate threshold, fraction of the
                                          // perfect-match magnitude (RMS-normalized)
                                          // window; bench-tune first.
+// A correlate is a "real LoRa lock" at confirm margin >= this (confirm magnitude
+// / confirm threshold); ~1.0-1.3x is noise. Only real-lock hits count toward the
+// >=2-hits presence confirmation, so widening ELRS_PRESENT_LATCH_MS cannot
+// reintroduce noise false alarms. Bench data 2026-12-31: real hits 2.4-3.9x,
+// noise <=1.1x - a wide, unambiguous separation.
+#define ELRS_CONFIRM_MARGIN_FRAC 1.5f
 #define ELRS_ANALYSIS_RATE_HZ 2000000.0f // decimated complex rate for analysis
                                          // (>= signal BW + 2xCFO; the raw dump
                                          // rate is decimated down to this).
@@ -59,11 +65,17 @@ bool elrsDetectPresent(void);
 extern volatile bool elrsBurstActive;
 
 // Task 5: presence confirmation + alert constants. "Present" requires TWO
-// correlation hits inside ELRS_PRESENT_LATCH_MS (the confirmation window); a
-// single burst hit is noise and does not latch (owner ruling 2026-12-31:
-// N=2 within 15 s rejects the intermittent boot false alarm). Alert is a
-// single high beep + amber LED, distinct from the RemoteID 1000 Hz
-// DETECT_FREQ sequence + red LED.
-#define ELRS_PRESENT_LATCH_MS 15000 // confirmation window (was an 8 s latch)
+// real-lock correlation hits (margin >= ELRS_CONFIRM_MARGIN_FRAC) inside
+// ELRS_PRESENT_LATCH_MS (the confirmation window); a single noise-grade hit
+// does not latch. Alert is a single high beep + amber LED, distinct from the
+// RemoteID 1000 Hz DETECT_FREQ sequence + red LED.
+// Window history: 8 s single-hit latch (boot false alarms) -> 15 s + N=2
+// (rejected noise but FLAPPED on a live link: a hopping TX caught by the ~3 ms
+// eavesdrop window yields sparse hits ~20-35 s apart, so the second-most-recent
+// hit aged out of the 15 s window between catches -> present/absent flapping).
+// 90 s comfortably exceeds the inter-hit gap so a live link stays present;
+// the margin gate keeps idle-channel noise from latching. (Owner ruling pending
+// bench confirmation; widen further with a new ruling if any residual flap.)
+#define ELRS_PRESENT_LATCH_MS 90000 // confirmation window (8 s -> 15 s -> 90 s)
 #define ELRS_ALERT_FREQ_HZ    1600 // single beep (RemoteID detect = 1000 Hz)
 #define ELRS_ALERT_MS         150

@@ -408,13 +408,19 @@ static bool elrsPresentConfirmed(void) {
 
 static void elrsReportPresence(const bool hit) {
   if (hit) {
-    g_hit2Ms = g_hit1Ms; // shift: previous most-recent becomes second
-    g_hit1Ms = millis();
-    // TEMP DIAGNOSTIC (zero-detection regression triage): log every correlation
-    // hit with its margin. corr >= ~1.5x indicates a real LoRa lock; ~1.0-1.3x
-    // is noise. One line per burst max (<= ~3/sec). Remove after root-causing.
+    // TEMP DIAGNOSTIC (flap-fix verification): log every correlation hit with
+    // its margin. corr >= ~1.5x = real LoRa lock; ~1.0-1.3x = noise. One line
+    // per burst max (<= ~3/sec). Remove after the fix is bench-verified.
     Serial.printf("ELRS: hit anchor=%.1fMHz sf=%u corr=%.2fx\n",
                   g_corrAnchorMhz, g_corrSf, g_corrMargin);
+    // Ruling (flap fix 2026-12-31): only REAL-LOCK hits count toward the >=2
+    // confirmation; noise-grade correlates must not be able to latch presence.
+    // Paired with the widened ELRS_PRESENT_LATCH_MS (90 s) so a live link with
+    // sparse catches stays present, while an idle channel still cannot false-alarm.
+    if (g_corrMargin >= ELRS_CONFIRM_MARGIN_FRAC) {
+      g_hit2Ms = g_hit1Ms; // shift: previous most-recent becomes second
+      g_hit1Ms = millis();
+    }
   }
   const bool present = elrsPresentConfirmed();
   if (present && !g_wasPresent) {
