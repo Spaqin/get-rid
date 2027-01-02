@@ -72,6 +72,12 @@ last_cumulative_kml_generation = 0
 
 def cleanup_old_detections():
     """Mark stale detections as inactive instead of removing them to preserve session persistence"""
+    # F9 replay: while a --replay queue is unexhausted, stepped detections
+    # must not age out mid-session. Pause the whole sweep; it resumes the
+    # moment the queue is exhausted (REPLAY['active'] flips False) and on
+    # every subsequent 5-minute tick.
+    if REPLAY.get('active'):
+        return
     current_time = time.time()
     
     for mac, detection in tracked_pairs.items():
@@ -7776,6 +7782,10 @@ HTML_PAGE = '''
     #serialStatus div { margin-bottom: 2px; }
     #serialStatus div:last-child { margin-bottom: 0; }
     .usb-name { color: var(--text); }
+    /* F9 offline replay badge */
+    #replayBadge #replayBadgeText { font: 500 11.5px/1.5 var(--mono); color: var(--soft); }
+    #replayStepBtn { font: 600 11px/1 var(--mono); color: #04110f; background: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+    #replayStepBtn:disabled { opacity: 0.4; cursor: default; }
 
     /* ---- MAP LAYER (bottom right) ------------------------------------------ */
     #basemapStatus {
@@ -8843,6 +8853,14 @@ HTML_PAGE = '''
         <!-- USB port statuses will be injected here via WebSocket -->
       </div>
     </div>
+    <!-- F9 offline replay badge: hidden unless a --replay session is loaded -->
+    <div class="alwaysVisible mm-section mm-usb-pill" id="replayBadge" style="display:none;">
+      <div class="mm-sec"><svg class="mm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4"/></svg>Replay</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span id="replayBadgeText"></span>
+        <button id="replayStepBtn" type="button" title="Apply the next replayed detection (press s)">STEP</button>
+      </div>
+    </div>
 </div><!-- /#filterBox -->
 <script>
   // Do not clear trackedPairs; persist across reloads
@@ -8874,6 +8892,57 @@ let persistentMACs = [];
 // On connect, optionally log or show status
 socket.on('connected', function(data) {
   console.log(data.message);
+});
+
+// --- F9 offline replay badge + step control --------------------------------
+// window.__replayState mirrors the server's replay_state event. While a
+// replay queue is unexhausted (active), replay staleness is paused so stepped
+// detections don't fade out mid-session; the pause releases when the queue
+// runs out (server-side and here share the same flag).
+function replayPaused() {
+  return !!(window.__replayState && window.__replayState.active);
+}
+function renderReplayBadge() {
+  const st = window.__replayState;
+  const badge = document.getElementById('replayBadge');
+  if (!badge) return;
+  if (!st || !st.session) { badge.style.display = 'none'; return; }
+  badge.style.display = '';
+  const txt = document.getElementById('replayBadgeText');
+  if (txt) txt.textContent = 'REPLAY ' + st.i + '/' + st.n + ' — ' + (st.source || '');
+  const btn = document.getElementById('replayStepBtn');
+  if (btn) btn.disabled = !!st.done;
+}
+function replayStep() {
+  fetch('/api/replay/step', { method: 'POST' })
+    .then(function(r) { return r.json(); })
+    .then(function(st) { window.__replayState = st; renderReplayBadge(); })
+    .catch(function(e) { console.error('replay step failed', e); });
+}
+socket.on('replay_state', function(st) {
+  window.__replayState = st;
+  renderReplayBadge();
+});
+(function() {
+  const btn = document.getElementById('replayStepBtn');
+  if (btn) btn.addEventListener('click', replayStep);
+  // Seed the badge from the server (the replay_state event also arrives on
+  // every socket connect; this covers the pre-socket window).
+  fetch('/api/replay/state').then(function(r) { return r.json(); })
+    .then(function(st) { window.__replayState = st; renderReplayBadge(); })
+    .catch(function() {});
+})();
+// 's' steps the replay queue. Ignored while typing in a form field or with
+// modifier keys held (copy/paste/etc.).
+document.addEventListener('keydown', function(e) {
+  if (!(e.key === 's' || e.key === 'S')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  const st = window.__replayState;
+  if (!st || !st.session || st.done) return;
+  e.preventDefault();
+  replayStep();
 });
 
 // Listen for real-time detection events (single detection)
@@ -14082,7 +14151,7 @@ function updateComboList(data) {
   
   persistentMACs.forEach(mac => {
     let detection = data[mac];
-    let isActive = detection && ((currentTime - detection.last_update) <= STALE_THRESHOLD);
+    let isActive = replayPaused() || (detection && ((currentTime - detection.last_update) <= STALE_THRESHOLD));
     let item = comboListItems[mac];
     if (!item) {
       item = document.createElement("div");
@@ -14171,7 +14240,7 @@ function _refreshDronesHeaderCount() {
   for (const mac in data) {
     const d = data[mac];
     if (!d || !d.last_update) continue;
-    if ((now - d.last_update) > STALE_THRESHOLD) continue;
+    if (!replayPaused() && (now - d.last_update) > STALE_THRESHOLD) continue;
     totalActive++;
   }
   el.textContent = totalActive + ' active';
@@ -14241,7 +14310,7 @@ async function updateData() {
       // State-change popup logic
       const alias     = aliases[mac];
       // New state calculation: consider time-based staleness
-      const activeNow = validDrone && det.last_update && (currentTime - det.last_update <= STALE_THRESHOLD);
+      const activeNow = replayPaused() || (validDrone && det.last_update && (currentTime - det.last_update <= STALE_THRESHOLD));
       const wasActive = previousActive[mac] || false;
       const isNew     = !seenDrones[mac];
 
@@ -15897,6 +15966,153 @@ def startup_auto_connect():
 
     logger.info("=== STARTUP COMPLETE ===")
 
+# ----------------------
+# Offline SD-log replay (F9)
+# ----------------------
+# --replay <file|folder> parses firmware SD logs (Log-N files written by
+# sdLogLine in sd_card.cpp: one send_json_fast JSON object per line, plus a
+# single boot-marker line) and QUEUES the detections instead of emitting them.
+# Stepping (replay_step, Task 9.3) applies one queued detection at a time
+# through update_detection() — the exact same seam the live serial path uses —
+# so FAA lookup/alias/geofence/webhook/CSV behaviour is identical to a live
+# arrival. Detection dicts are NOT stamped with replay metadata: they stay
+# byte-identical to the firmware schema; provenance lives in REPLAY['source'].
+# Without --replay nothing here runs — live mode is untouched.
+REPLAY = {
+    'active': False,   # pause flag: True while the queue is not exhausted
+                       # (cleanup_old_detections + frontend staleness pause)
+    'queue': [],       # [(detection_dict, source_file_basename), ...]
+    'index': 0,        # detections applied so far (== i in "REPLAY i/N")
+    'total': 0,        # N — queued detections at load
+    'skipped': 0,      # boot markers + malformed lines counted at load
+    'source': '',      # source file of the detection at the cursor (badge)
+    'session': False,  # a replay session exists (badge persists until restart)
+}
+
+def _replay_collect_files(path):
+    """Log file(s) to parse, in replay order. A file path yields just that
+    file; a folder yields all Log-<digits> files merged in NUMERIC order
+    (Log-2 before Log-10) — the same strict naming rule as the firmware's
+    sdLogInit. Anything else is ignored. Returns None if path doesn't exist."""
+    if os.path.isfile(path):
+        return [path]
+    if os.path.isdir(path):
+        found = []
+        import re as _replay_re
+        for name in os.listdir(path):
+            m = _replay_re.fullmatch(r'Log-(\d+)', name)
+            if m:
+                found.append((int(m.group(1)), os.path.join(path, name)))
+        found.sort(key=lambda t: t[0])
+        return [p for _, p in found]
+    return None
+
+def load_replay_files(path):
+    """Parse SD log file(s) into the replay queue and report the result.
+    Boot markers and malformed lines are skipped and counted (task 9.2 spec).
+    Returns (queued, skipped). Exits(2) on a nonexistent path — a typo'd
+    --replay must not silently drop the user into live mode."""
+    files = _replay_collect_files(path)
+    if files is None:
+        print(f"replay: path not found: {path}")
+        sys.exit(2)
+
+    queue = []
+    skipped = 0
+    for fp in files:
+        with open(fp, 'r', encoding='utf-8', errors='ignore') as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    skipped += 1
+                    continue
+                try:
+                    det = json.loads(line)
+                except json.JSONDecodeError:
+                    skipped += 1
+                    continue
+                if not isinstance(det, dict) or 'mac' not in det:
+                    # Boot marker {"status":"boot",...} or any other
+                    # status/garbage line — skip, count, report.
+                    skipped += 1
+                    continue
+                queue.append((det, os.path.basename(fp)))
+
+    if os.path.isdir(path):
+        if not files:
+            print(f"replay: no Log-* files in {path}")
+            return 0, 0
+        desc = f"{path} ({', '.join(os.path.basename(f) for f in files)})"
+    else:
+        desc = files[0]
+
+    REPLAY['queue'] = queue
+    REPLAY['index'] = 0
+    REPLAY['total'] = len(queue)
+    REPLAY['skipped'] = skipped
+    REPLAY['source'] = queue[0][1] if queue else ''
+    # 0 detections = no session: nothing to step, nothing to pause, no badge.
+    REPLAY['active'] = len(queue) > 0
+    REPLAY['session'] = len(queue) > 0
+
+    if queue:
+        print(f"replayed {len(queue)} detections from {desc} (skipped {skipped} bad lines)")
+    else:
+        print(f"replay: no detections in {desc} (skipped {skipped} bad lines)")
+    return len(queue), skipped
+
+def _replay_snapshot():
+    """JSON-safe view of the replay state for the badge and /api/replay/*."""
+    return {
+        'i': REPLAY['index'],
+        'n': REPLAY['total'],
+        'skipped': REPLAY['skipped'],
+        'source': REPLAY['source'],
+        'session': REPLAY['session'],
+        'active': REPLAY['active'],   # pause flag still held (queue unexhausted)
+        'done': (not REPLAY['session']) or REPLAY['index'] >= REPLAY['total'],
+    }
+
+def emit_replay_state():
+    """Push the replay badge state to connected clients. Never fatal: a
+    client that misses this picks the state up from /api/replay/state on
+    (re)connect via handle_connect."""
+    try:
+        socketio.emit('replay_state', _replay_snapshot())
+    except Exception:
+        pass
+
+def replay_step():
+    """Apply the NEXT queued detection exactly like a live arrival — through
+    update_detection(), the same seam serial_reader and POST /api/detections
+    use (FAA lookup/alias/geofence/webhook/CSV/Socket.IO all run unchanged).
+    One call advances the queue by ONE. No session or exhausted queue: no-op.
+    """
+    if not REPLAY['session'] or REPLAY['index'] >= REPLAY['total']:
+        return _replay_snapshot()
+    det, source = REPLAY['queue'][REPLAY['index']]
+    # dict copy: update_detection mutates what it is handed (last_update,
+    # status, faa_data); the queued original stays schema-clean.
+    update_detection(dict(det))
+    # Advance only after a successful apply — a raising update_detection
+    # leaves the queue untouched and the step retryable.
+    REPLAY['index'] += 1
+    REPLAY['source'] = source
+    logger.info(f"replay: applied detection {REPLAY['index']}/{REPLAY['total']} from {source}")
+    # Queue exhausted -> release the cleanup/staleness pause (task 9.3).
+    if REPLAY['index'] >= REPLAY['total']:
+        REPLAY['active'] = False
+    emit_replay_state()
+    return _replay_snapshot()
+
+@app.route('/api/replay/state', methods=['GET'])
+def api_replay_state():
+    return jsonify(_replay_snapshot())
+
+@app.route('/api/replay/step', methods=['POST'])
+def api_replay_step():
+    return jsonify(replay_step())
+
 def parse_arguments():
     """Parse command line arguments"""
     parser = argparse.ArgumentParser(
@@ -15944,6 +16160,14 @@ Examples:
         help='Enable debug logging'
     )
     
+    parser.add_argument(
+        '--replay',
+        metavar='PATH',
+        help='Replay offline SD log(s): a Log-N file, or a folder of Log-* '
+             'files merged in numeric order. Detections are queued at load '
+             'and stepped one at a time in the web UI.'
+    )
+    
     return parser.parse_args()
 
 def main():
@@ -15973,6 +16197,12 @@ def main():
     backend_alerted_no_gps.clear()
     tracked_pairs.clear()
     detection_history.clear()
+
+    # Offline SD-log replay (F9): load + queue detections from SD log
+    # file(s). Stepping happens in the web UI. Without --replay this never
+    # runs — live mode is untouched.
+    if args.replay:
+        load_replay_files(args.replay)
     logger.info("Session state cleared - fresh session initialized")
     
     logger.info(f"Starting Drone Mapper...")
@@ -16115,6 +16345,7 @@ def handle_connect():
     emit_paths()
     emit_cumulative_log()
     emit_faa_cache()
+    emit_replay_state()
 
 # Helper functions to emit all real-time data
 
