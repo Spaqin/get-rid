@@ -47,7 +47,7 @@ bool elrsDetectPresent(void);
                                          // rate is decimated down to this).
 
 // Burst-scheduler constants.
-#define ELRS_CHECK_INTERVAL_MS   300    // Built-in default between bursts (FHSS sync duty = 1.25%); overridable via config.json "elrs_period_s" (seconds, 1-3600)
+#define ELRS_CHECK_INTERVAL_MS   300    // Built-in default between bursts (FHSS sync duty = 1.25%); overridable via config.json "elrs_period_ms" (ms, 1-3600000)
 #define ELRS_BURST_MAX_MS        200    // hard ceiling per burst
 #define ELRS_ATTEMPTS_PER_BURST  3      // recapture attempts (sync can be missed)
 #define ELRS_WINDOW_MS           40     // per-attempt capture window (NOMINAL:

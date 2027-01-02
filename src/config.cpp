@@ -35,7 +35,7 @@
 #if defined(BOARD_HAS_ELRS_DETECT)
     s_config.elrs_scan_enable = true; // default ON;
                                       // covers the no-SD and missing-key paths
-    s_config.elrs_period_s = 0;       // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
+    s_config.elrs_period_ms = 0;      // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
     s_config.elrs_audio_path[0] = '\0'; // absent/empty key -> beep alert fallback
 #endif
   }
@@ -109,12 +109,12 @@
       s_config.elrs_scan_enable = doc["elrs_scan_enable"].as<bool>();
     }
     // Optional int key; absent/malformed -> default (0 = built-in 300 ms).
-    // Clamped to [0, 3600] seconds.
-    if (doc["elrs_period_s"].is<int>()) {
-      long p = doc["elrs_period_s"].as<long>();
+    // Clamped to [0, 3600000] ms (1 h ceiling).
+    if (doc["elrs_period_ms"].is<int>()) {
+      long p = doc["elrs_period_ms"].as<long>();
       if (p < 0) p = 0;
-      if (p > 3600) p = 3600;
-      s_config.elrs_period_s = (uint16_t)p;
+      if (p > 3600000) p = 3600000;
+      s_config.elrs_period_ms = (uint32_t)p;
     }
     // Optional string key; missing/non-string leaves dst as-is (empty -> beep).
     copyOptStr(s_config.elrs_audio_path, sizeof(s_config.elrs_audio_path), doc["elrs_audio_path"]);
@@ -188,7 +188,7 @@
       s_stub.elrs_scan_enable = true; // default ON on no-SD boards (XIAO S3):
                                       // no config file exists, so the field is
                                       // always the default.
-      s_stub.elrs_period_s = 0;       // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
+      s_stub.elrs_period_ms = 0;      // 0 = built-in ELRS_CHECK_INTERVAL_MS (300 ms)
       s_stub.elrs_audio_path[0] = '\0'; // no SD -> beep alert fallback always
 #endif
       s_stubReady = true;

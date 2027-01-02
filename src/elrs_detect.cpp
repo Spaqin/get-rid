@@ -447,7 +447,7 @@ static void elrsReportPresence(const bool hit) {
   }
 }
 
-// Burst period in ms: cached from config (elrs_period_s) at init; 0 (or an
+// Burst period in ms: cached from config (elrs_period_ms) at init; 0 (or an
 // absent key) keeps the built-in ELRS_CHECK_INTERVAL_MS default.
 static uint32_t s_elrsPeriodMs = ELRS_CHECK_INTERVAL_MS;
 
@@ -475,9 +475,9 @@ bool elrsDetectInit(void) {
     Serial.println("ELRS: disabled by config (elrs_scan_enable=false)");
     return false;
   }
-  // Burst period from config; 0 -> built-in ELRS_CHECK_INTERVAL_MS (300 ms).
-  const uint16_t ps = configGet()->elrs_period_s;
-  s_elrsPeriodMs = (ps == 0u) ? ELRS_CHECK_INTERVAL_MS : ((uint32_t)ps * 1000u);
+  // Burst period from config (ms); 0 -> built-in ELRS_CHECK_INTERVAL_MS (300 ms).
+  const uint32_t pm = configGet()->elrs_period_ms;
+  s_elrsPeriodMs = (pm == 0u) ? ELRS_CHECK_INTERVAL_MS : pm;
 #if defined(BOARD_HAS_PSRAM)
   // Decimation staging in PSRAM (see g_decRe declaration above). Runs before
   // the self-test; a failure disables only the detector, never BLE/WiFi.
