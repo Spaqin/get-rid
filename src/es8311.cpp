@@ -162,11 +162,7 @@ bool es8311_init(void) {
       ok++;
       continue;
     }
-    Serial.printf("audio: ES8311 readback 0x%02X: wrote %02X, read %02X\n",
-                  wr[i][0], wr[i][1], got);
   }
-  Serial.printf("audio: ES8311 reg readback %u/%u OK\n", ok,
-                (unsigned)(sizeof(wr) / sizeof(wr[0])));
   return true;
 }
 
