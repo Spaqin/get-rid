@@ -39,6 +39,7 @@
 #include "display.h"  // LCD text renderer (stubs on boards without BOARD_HAS_LCD)
 #include "audio.h"    // I2S beep backend (BUZZER_DRIVER dispatch)
 #include "battery.h"  // Battery ADC layer (stubs on boards without BOARD_HAS_BATTERY_ADC)
+#include "elrs_detect.h"  // ELRS sync-anchor presence detector (E32N28P + XIAO S3)
 #if defined(BOARD_HAS_I2S_AUDIO)
   #include <SD_MMC.h>  // /audio/boot.wav pre-check (E32N28P only; the
                        // XIAO envs lib_ignore SD_MMC, so LDF cannot drag it in)
@@ -328,6 +329,15 @@ void channelHopTask(void *parameter) {
   }
   
   for (;;) {
+#if defined(BOARD_HAS_ELRS_DETECT)
+    // ELRS burst scheduler: do not reprogram the radio mid-burst. The burst
+    // restores ch 6 on every exit path; hopping resumes on this task's next
+    // turn after the flag clears.
+    if (elrsBurstActive) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
+#endif
     uint8_t next_channel;
     WiFiBand next_band;
     
@@ -373,6 +383,15 @@ void channelHopTask(void *parameter) {
 
 void bleScanTask(void *parameter) {
   for (;;) {
+#if defined(BOARD_HAS_ELRS_DETECT)
+    // ELRS burst scheduler: skip NEW scans while a raw-PHY burst owns the
+    // radio (an in-progress scan cannot be interrupted safely via the BLE
+    // API; the flag only gates new scan starts).
+    if (elrsBurstActive) {
+      delay(50);
+      continue;
+    }
+#endif
     BLEScanResults* foundDevices = pBLEScan->start(1, false);
     pBLEScan->clearResults();
     delay(100);
@@ -663,6 +682,19 @@ void setup() {
   ledOff();
   
   initializeWiFi();
+
+#if defined(BOARD_HAS_ELRS_DETECT)
+  // ELRS sync-anchor presence detector. The detector creates its own task
+  // inside elrsDetectInit (no xTaskCreate here). Capability-gated at the
+  // call site so XIAO builds never reference the symbol (footprint identical).
+  // MUST run after initializeWiFi(): the PHY-level tuning calls (set_chanfreq /
+  // set_rf_freq_offset, libphy.a) dispatch through g_phyFuns, which the WiFi/PHY
+  // stack only populates during WiFi init - calling it earlier dereferences NULL
+  // (LoadProhibited @ 0x5c). Still above the
+  // task-creation block so it cannot race the channel hopper.
+  elrsDetectInit();
+#endif
+
   initializeBLE();
   
   // Create print queue
@@ -713,6 +745,22 @@ void loop() {
   if (current_millis - last_battery_refresh >= 60000UL) {
     last_battery_refresh = current_millis;
     displayShowBattery();
+  }
+#endif
+
+#if defined(BOARD_HAS_LCD) && defined(BOARD_HAS_ELRS_DETECT)
+  // ELRS presence indicator: poll the detector's presence latch (cheap
+  // volatile read) and redraw ONLY the lower-right corner when it changes -
+  // no per-loop SPI traffic, no flicker. A one-burst-stale value on the
+  // indicator is fine (the latch holds 90 s, far longer than the ~300 ms
+  // burst cadence).
+  static bool s_lastElrsPresent = false;
+  static bool s_elrsInitialized = false;
+  const bool now = elrsDetectPresent();
+  if (!s_elrsInitialized || now != s_lastElrsPresent) {
+    s_elrsInitialized = true;
+    s_lastElrsPresent = now;
+    displayShowElrs(now);
   }
 #endif
   

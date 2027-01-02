@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+#include "board.h" // capability macro (BOARD_HAS_ELRS_DETECT; macro-only, no circular dep)
 
 // Device configuration parsed from /config.json on the SD card.
 // Every key is optional; absent/unreadable/malformed file -> built-in
@@ -25,6 +26,11 @@ typedef struct {
   float battery_divider_ratio; // 1.0-5.0
   uint8_t dronetype_count;
   dronetype_t dronetype[CONFIG_MAX_DRONE_TYPES];
+#if defined(BOARD_HAS_ELRS_DETECT)
+  bool elrs_scan_enable;   // ELRS presence scanning (default true; E32N28P opt-out)
+  uint32_t elrs_period_ms; // ELRS burst period, ms (0 = built-in 300 ms default; 1-3600000)
+  char elrs_audio_path[64]; // optional WAV path for the ELRS alert (empty = beep fallback)
+#endif
 } device_config_t;
 
 bool configLoad(void);   /* true if loaded from SD; false -> defaults active */

@@ -488,6 +488,40 @@ static void drawBatteryWidget(void) {
 
 #endif  // BOARD_HAS_BATTERY_ADC
 
+// --- ELRS presence indicator --------------------------------------------
+//
+// Lower-right corner - free in both renderers: the text screens' lowest
+// line ends at y=183 (drone screen) and the GUI renderer's lowest content is
+// the last-seen strip at y=200..215 (x 4..280); the logo/right column sit
+// well above. "FPV (ELRS)!" is 11 chars at text size 2 (12x16 px/char) =
+// 132x16 px, right-aligned with 4 px margins; the 2 px-padded clear rect
+// (rows 218..237) stays clear of the GUI last-seen line. Orange matches the
+// ELRS LED alert amber (kAmber 255,160,0 in elrs_detect.cpp;
+// ILI9341_ORANGE = 255,165,0).
+#if defined(BOARD_HAS_ELRS_DETECT)
+
+#include "elrs_detect.h"  // elrsDetectPresent()
+
+#define ELRS_IND_W      (11 * 12)           // 11 chars x 12 px at size 2
+#define ELRS_IND_H      16                  // glyph height at text size 2
+#define ELRS_IND_X      (320 - 4 - ELRS_IND_W)  // = 184: 4 px right margin
+#define ELRS_IND_Y      (240 - 4 - ELRS_IND_H)  // = 220: 4 px bottom margin
+
+// Self-contained redraw: clears the indicator zone first (background is
+// black on every screen), then the text only while a link is latched
+// present. Widget-only - no full-screen redraw.
+static void drawElrsIndicator(bool present) {
+  tft.fillRect(ELRS_IND_X - 2, ELRS_IND_Y - 2,
+               ELRS_IND_W + 4, ELRS_IND_H + 4, ILI9341_BLACK);
+  if (!present) return;
+  tft.setTextSize(2);
+  tft.setTextColor(ILI9341_ORANGE, ILI9341_BLACK);
+  tft.setCursor(ELRS_IND_X, ELRS_IND_Y);
+  tft.print("FPV (ELRS)!");
+}
+
+#endif  // BOARD_HAS_ELRS_DETECT
+
 // --- public API --------------------------------------------------------------
 
 bool displayInit(void) {
@@ -588,6 +622,15 @@ void displayShowState(display_state_t state, const id_data* uav) {
   // state changes.
   drawBatteryWidget();
 #endif
+
+#if defined(BOARD_HAS_ELRS_DETECT)
+  // ELRS presence indicator on top of every freshly drawn screen (all
+  // states, both modes) - same gating as the battery widget above. The
+  // same-state early return skips identical redraws; the change-triggered
+  // displayShowElrs() poll in loop() keeps the corner current between state
+  // changes.
+  displayShowElrs(elrsDetectPresent());
+#endif
 }
 
 // Battery widget refresh entry point (F7): widget-only redraw, no full
@@ -597,6 +640,16 @@ void displayShowBattery(void) {
   if (!s_displayOk) return;
 #if defined(BOARD_HAS_BATTERY_ADC)
   drawBatteryWidget();
+#endif
+}
+
+// ELRS presence indicator entry point: indicator-only redraw, no full
+// screen - safe on presence changes from loop() without flicker. No-op when
+// the panel init failed.
+void displayShowElrs(bool present) {
+  if (!s_displayOk) return;
+#if defined(BOARD_HAS_ELRS_DETECT)
+  drawElrsIndicator(present);
 #endif
 }
 
@@ -612,5 +665,7 @@ void displayShowState(display_state_t state, const id_data* uav) {
 }
 
 void displayShowBattery(void) {}
+
+void displayShowElrs(bool present) { (void)present; }
 
 #endif  // BOARD_HAS_LCD

@@ -149,24 +149,6 @@ bool es8311_init(void) {
   // One success line: codec address + chip ID
   Serial.printf("audio: ES8311 at 0x%02X (id %02X/%02X ver %02X)\n",
                 s_es8311_addr, s_es8311_id1, s_es8311_id2, s_es8311_id3);
-  // Read back every writable register the sequence set
-  static const uint8_t wr[][2] = {
-    {0x01, 0x37}, {0x02, 0x00}, {0x05, 0x00}, {0x09, 0x0C}, {0x0B, 0x00},
-    {0x0C, 0x00}, {0x0D, 0x32}, {0x10, 0x1F}, {0x11, 0x7F}, {0x12, 0x00},
-    {0x13, 0x10}, {0x31, 0x00}, {0x32, 0xBF}, {0x37, 0x48},
-  };
-  unsigned ok = 0;
-  for (unsigned i = 0; i < sizeof(wr) / sizeof(wr[0]); i++) {
-    uint8_t got = 0x00;
-    if (es8311_read_reg(wr[i][0], &got) && got == wr[i][1]) {
-      ok++;
-      continue;
-    }
-    Serial.printf("audio: ES8311 readback 0x%02X: wrote %02X, read %02X\n",
-                  wr[i][0], wr[i][1], got);
-  }
-  Serial.printf("audio: ES8311 reg readback %u/%u OK\n", ok,
-                (unsigned)(sizeof(wr) / sizeof(wr[0])));
   return true;
 }
 
